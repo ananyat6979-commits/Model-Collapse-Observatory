@@ -1,5 +1,5 @@
 """
-MCO Phase 1 — Corpus Ingestion Sentinel Tests
+MCO Phase 1 : Corpus Ingestion Sentinel Tests
 ===============================================
 These tests catch silent data corruption that the encoding filter cannot see.
 
@@ -15,7 +15,7 @@ characters), so is_clean_utf8() passes, but the text is wrong. Examples:
 Run this before processing any real dump:
     python phase1_baseline/corpus/test_sentinel.py
 
-All tests must print PASS. Any FAIL is a blocker — do not proceed to full ingest.
+All tests must print PASS. Any FAIL is a blocker : do not proceed to full ingest.
 """
 
 import sys
@@ -32,7 +32,7 @@ def run_test(name: str, result: bool, detail: str = "") -> bool:
     status = "PASS" if result else "FAIL"
     msg = f"  [{status}] {name}"
     if detail:
-        msg += f" — {detail}"
+        msg += f" : {detail}"
     print(msg)
     return result
 
@@ -45,7 +45,7 @@ def test_non_ascii_survival_through_cleaner():
     boundaries, these will fail even though is_clean_utf8() would pass on the
     corrupted output.
     """
-    print("\n── Sentinel: Non-ASCII survival through cleaner ──────────────────")
+    print("\n-- Sentinel: Non-ASCII survival through cleaner ------------------")
     all_passed = True
 
     cases = [
@@ -102,7 +102,7 @@ def test_html_entity_decoding():
     HTML entities must be decoded. If &amp; survives into the corpus text,
     it becomes a vocabulary item that pollutes Zipf and n-gram distributions.
     """
-    print("\n── Sentinel: HTML entity decoding ───────────────────────────────")
+    print("\n-- Sentinel: HTML entity decoding -------------------------------")
     all_passed = True
 
     cases = [
@@ -139,7 +139,7 @@ def test_nfkc_normalization():
     Without this, the "same" character in two normalization forms creates
     two different vocabulary items in the Zipf distribution.
     """
-    print("\n── Sentinel: NFKC normalization ─────────────────────────────────")
+    print("\n-- Sentinel: NFKC normalization ---------------------------------")
     all_passed = True
 
     # é as precomposed (U+00E9) vs decomposed (e + U+0301)
@@ -174,7 +174,7 @@ def test_encoding_filter_still_catches_corruption():
     Verify that is_clean_utf8() still catches what it's supposed to catch,
     even after adding NFKC normalization (normalization must not break the filter).
     """
-    print("\n── Sentinel: Encoding filter integrity ──────────────────────────")
+    print("\n-- Sentinel: Encoding filter integrity --------------------------")
     all_passed = True
 
     cases = [
@@ -198,7 +198,7 @@ def test_encoding_filter_still_catches_corruption():
 
 def test_redirect_pages_excluded():
     """Redirect pages must produce empty string from the cleaner."""
-    print("\n── Sentinel: Redirect page exclusion ────────────────────────────")
+    print("\n-- Sentinel: Redirect page exclusion ----------------------------")
     all_passed = True
 
     cases = [
@@ -217,7 +217,7 @@ def test_redirect_pages_excluded():
 
 
 def main():
-    print("MCO Corpus Ingestion — Sentinel Tests")
+    print("MCO Corpus Ingestion : Sentinel Tests")
     print("=" * 60)
     print("These tests must ALL pass before running ingest on a real dump.")
     print("Any FAIL is a blocker. Do not proceed until all pass.")
@@ -241,11 +241,11 @@ def main():
     n_passed = n_total - len(failed)
 
     if not failed:
-        print(f"✓ ALL SENTINEL TESTS PASSED ({n_passed}/{n_total})")
+        print(f"PASS: ALL SENTINEL TESTS PASSED ({n_passed}/{n_total})")
         print("  Safe to proceed with real Wikipedia dump.")
         sys.exit(0)
     else:
-        print(f"✗ {n_total - n_passed} SENTINEL TEST(S) FAILED: groups {failed}")
+        print(f"FAIL: {n_total - n_passed} SENTINEL TEST(S) FAILED: groups {failed}")
         print("  DO NOT run ingest on a real dump until all sentinels pass.")
         print("  Fix the cleaner or parser, then re-run this file.")
         sys.exit(1)
