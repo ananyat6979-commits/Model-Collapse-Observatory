@@ -93,7 +93,8 @@ def test_non_ascii_survival_through_cleaner():
         all_passed &= run_test(name, passed,
                                f"expected '{expected}' in '{cleaned[:60]}'")
 
-    return all_passed
+    if not all_passed:
+        raise AssertionError("Non-ASCII survival check failed")
 
 
 def test_html_entity_decoding():
@@ -128,7 +129,8 @@ def test_html_entity_decoding():
             all_passed &= run_test(name, passed,
                                    f"expected '{expected}' in '{cleaned[:60]}'")
 
-    return all_passed
+    if not all_passed:
+        raise AssertionError("HTML entity decoding check failed")
 
 
 def test_nfkc_normalization():
@@ -163,7 +165,8 @@ def test_nfkc_normalization():
         f"expected '{expected}', got '{cleaned_pre}'"
     )
 
-    return all_passed
+    if not all_passed:
+        raise AssertionError("NFKC normalization check failed")
 
 
 def test_encoding_filter_still_catches_corruption():
@@ -189,7 +192,8 @@ def test_encoding_filter_still_catches_corruption():
         all_passed &= run_test(name, passed,
                                f"is_clean_utf8() returned {result}, expected {expected}")
 
-    return all_passed
+    if not all_passed:
+        raise AssertionError("Encoding filter check failed")
 
 
 def test_redirect_pages_excluded():
@@ -208,7 +212,8 @@ def test_redirect_pages_excluded():
         passed = cleaned == ""
         all_passed &= run_test(name, passed, f"got '{cleaned[:40]}'")
 
-    return all_passed
+    if not all_passed:
+        raise AssertionError("Redirect exclusion check failed")
 
 
 def main():
@@ -217,24 +222,29 @@ def main():
     print("These tests must ALL pass before running ingest on a real dump.")
     print("Any FAIL is a blocker. Do not proceed until all pass.")
 
-    results = [
-        test_non_ascii_survival_through_cleaner(),
-        test_html_entity_decoding(),
-        test_nfkc_normalization(),
-        test_encoding_filter_still_catches_corruption(),
-        test_redirect_pages_excluded(),
-    ]
+    checks = (
+        test_non_ascii_survival_through_cleaner,
+        test_html_entity_decoding,
+        test_nfkc_normalization,
+        test_encoding_filter_still_catches_corruption,
+        test_redirect_pages_excluded,
+    )
+    failed = []
+    for index, check in enumerate(checks, start=1):
+        try:
+            check()
+        except AssertionError:
+            failed.append(index)
 
     print("\n" + "=" * 60)
-    n_passed = sum(results)
-    n_total = len(results)
+    n_total = len(checks)
+    n_passed = n_total - len(failed)
 
-    if all(results):
+    if not failed:
         print(f"✓ ALL SENTINEL TESTS PASSED ({n_passed}/{n_total})")
         print("  Safe to proceed with real Wikipedia dump.")
         sys.exit(0)
     else:
-        failed = [i + 1 for i, r in enumerate(results) if not r]
         print(f"✗ {n_total - n_passed} SENTINEL TEST(S) FAILED: groups {failed}")
         print("  DO NOT run ingest on a real dump until all sentinels pass.")
         print("  Fix the cleaner or parser, then re-run this file.")
