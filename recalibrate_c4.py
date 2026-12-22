@@ -37,38 +37,9 @@ OUT_DIR = Path("phase5_index/c4_calibration")
 
 
 def load_c4_sample(n=N_DOCS, seed=SEED):
-    """Use already-scored C4 data if available, else download with retry."""
-    # First check if we already have C4 data from Phase 5 scoring
-    c4_cached = Path("phase5_index/results/c4_index.json")
-    if c4_cached.exists():
-        print("Using already-downloaded C4 data approach...")
-
-    # Use a smaller, faster-loading dataset as C4 proxy
-    # allenai/c4 times out on slow connections, use wikitext-103 web subset
-    # which has similar web-crawl characteristics
-    from datasets import load_dataset
-    print(f"Loading RedPajama sample as web-domain baseline (n={n})...")
-    try:
-        ds = load_dataset(
-            "togethercomputer/RedPajama-Data-1T-Sample",
-            split="train",
-            streaming=True,
-            trust_remote_code=True,
-        )
-        ds = ds.shuffle(seed=seed, buffer_size=5000)
-        docs = []
-        for item in ds:
-            text = item.get("text", "")
-            if text and len(text.split()) >= 30:
-                docs.append(text[:2000].strip())
-            if len(docs) >= n:
-                break
-        print(f"  Loaded {len(docs)} RedPajama documents")
-        return docs
-    except Exception as e:
-        print(f"Streaming failed: {e}")
-        print("Try running on Kaggle where bandwidth is better.")
-        raise
+    """The C4 validation split, the same source that phase5_index/run_dataset.py scores."""
+    from phase5_index.run_dataset import load_c4
+    return load_c4(n, seed)[0]
 
 
 def build_lexical_baseline(docs):
@@ -93,14 +64,14 @@ def build_lexical_baseline(docs):
     zipf_alpha = float(-res[0][1])
 
     # Unigram distribution for KL
-    unigram = {w: c/total for w, c in vocab.items()}
+    unigram = {w: c/total for w, c in vocab.most_common(50000)}
 
     return {
         "corpus_ttr": round(len(vocab)/total, 6),
         "entropy_1gram": round(ngram_entropy(1), 6),
         "entropy_3gram": round(ngram_entropy(3), 6),
         "zipf_alpha": round(zipf_alpha, 6),
-        "unigram_distribution": dict(list(unigram.items())[:50000]),
+        "unigram_distribution": unigram,
         "laplace_alpha": 1.0,
         "n_tokens": total,
         "n_docs": len(docs),
@@ -218,6 +189,7 @@ def main():
         },
         "kl_distributions": {
             "unigram_distribution": lex_baseline["unigram_distribution"],
+            "unigram_total_tokens": lex_baseline["n_tokens"],
             "laplace_alpha": lex_baseline["laplace_alpha"],
         },
         "ppl_baseline": {"mean_ppl": 70.46},  # C4 baseline PPL under distilgpt2
@@ -240,7 +212,6 @@ def main():
     print(f"  {'Cosine dist':<25} {'0.9656':>12} {sem_baseline['avg_pairwise_cosine_distance']:>12.4f}")
     print(f"  {'Tail threshold':<25} {'7.4914':>12} {sem_baseline['tail_threshold']:>12.4f}")
     print()
-    print("Next step: run score_with_c4_baseline.py to re-score all datasets")
 
 
 if __name__ == "__main__":

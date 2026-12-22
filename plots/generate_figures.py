@@ -23,8 +23,7 @@ with open("phase3_measurements/results/all_measurements_r025.json") as f:
 with open("phase3_measurements/results/ppl_measurements_llama.json") as f:
     llama = {int(k): v for k, v in json.load(f).items()}
 
-with open("phase5_index/calibration/calibration_results.json") as f:
-    cal = json.load(f)
+CALIBRATION = Path("phase5_index/calibration/calibration_results.json")
 
 with open("phase3_measurements/results/lexical_per_doc.json") as f:
     lex = {int(k): v for k, v in json.load(f).items()}
@@ -43,7 +42,7 @@ COLORS = ["#2196F3", "#4CAF50", "#FF9800", "#F44336", "#9C27B0"]
 
 # ════════════════════════════════════════════════════════════════════
 # FIGURE 1: ppl_Gk distributions across generations (violin plot)
-# This is the headline figure. Shows zero overlap at DistilGPT-2.
+# This is the headline figure.
 # ════════════════════════════════════════════════════════════════════
 fig, axes = plt.subplots(1, 2, figsize=(10, 4.5), sharey=False)
 
@@ -74,8 +73,9 @@ ax.set_yscale("log")
 ax.legend(fontsize=9)
 ax.grid(axis="y", alpha=0.3)
 
-# Annotate U=0
-ax.annotate("Mann-Whitney U=0\n(zero distribution overlap)",
+# Share of (G0, Gk) document pairs in which the G0 document has the higher perplexity
+share = [stats.mannwhitneyu(data_82m[0], d).statistic / (len(data_82m[0]) * len(d)) for d in data_82m[1:]]
+ax.annotate("G0 text has the higher ppl_Gk in\n" + ", ".join(f"{v:.1%}" for v in share) + " of pairs (G1, G2, G3)",
             xy=(0.5, 0.92), xycoords="axes fraction",
             ha="center", fontsize=9,
             bbox=dict(boxstyle="round,pad=0.3", facecolor="lightyellow",
@@ -231,44 +231,41 @@ print("Figure 3 saved.")
 
 # ════════════════════════════════════════════════════════════════════
 # FIGURE 4- Ground truth calibration curve
-# The rho=1.0 result. Shows nonlinearity honestly.
 # ════════════════════════════════════════════════════════════════════
-fig, ax = plt.subplots(figsize=(6, 5))
+if CALIBRATION.exists():
+    with open(CALIBRATION) as f:
+        cal = json.load(f)
 
-fracs = [r["true_synthetic_fraction"] for r in cal]
-comps = [r["composite_index"]         for r in cal]
+    fig, ax = plt.subplots(figsize=(6, 5))
 
-ax.plot(fracs, comps, "o-", color="#4CAF50", linewidth=2,
-        markersize=10, zorder=5)
+    fracs = [r["true_synthetic_fraction"] for r in cal]
+    comps = [r["composite_index"]         for r in cal]
 
-for frac, comp in zip(fracs, comps):
-    ax.annotate(f"{comp:.3f}",
-                xy=(frac, comp),
-                xytext=(5, 8), textcoords="offset points",
-                fontsize=9)
+    ax.plot(fracs, comps, "o-", color="#4CAF50", linewidth=2,
+            markersize=10, zorder=5)
 
-# Ideal linear reference
-ax.plot([0, 1], [0, 1], "k:", linewidth=1, alpha=0.4, label="Ideal linear")
+    for frac, comp in zip(fracs, comps):
+        ax.annotate(f"{comp:.3f}",
+                    xy=(frac, comp),
+                    xytext=(5, 8), textcoords="offset points",
+                    fontsize=9)
 
-ax.set_xlabel("True synthetic fraction (ground truth)")
-ax.set_ylabel("Composite index score")
-ax.set_title("Figure 4: Ground truth calibration curve\nSpearman ρ=1.000, p<0.001")
-ax.set_xlim(-0.05, 1.05)
-ax.set_ylim(-0.05, 1.05)
-ax.legend(fontsize=9)
-ax.grid(alpha=0.3)
+    # Ideal linear reference
+    ax.plot([0, 1], [0, 1], "k:", linewidth=1, alpha=0.4, label="Ideal linear")
 
-# Annotate nonlinearity
-ax.annotate("Non-linear:\ninsensitive 0–50%\nstep at 75%",
-            xy=(0.5, 0.11), xytext=(0.2, 0.4),
-            arrowprops=dict(arrowstyle="->", color="gray"),
-            fontsize=9,
-            bbox=dict(boxstyle="round,pad=0.2", facecolor="lightyellow",
-                      edgecolor="gray", alpha=0.8))
+    ax.set_xlabel("True synthetic fraction (ground truth)")
+    ax.set_ylabel("Composite index score")
+    ax.set_title("Figure 4: Ground truth calibration curve")
+    ax.set_xlim(-0.05, 1.05)
+    ax.set_ylim(-0.05, 1.05)
+    ax.legend(fontsize=9)
+    ax.grid(alpha=0.3)
 
-plt.tight_layout()
-plt.savefig("plots/figures/fig4_calibration_curve.png",
-            dpi=300, bbox_inches="tight")
-plt.close()
-print("Figure 4 saved.")
+    plt.tight_layout()
+    plt.savefig("plots/figures/fig4_calibration_curve.png",
+                dpi=300, bbox_inches="tight")
+    plt.close()
+    print("Figure 4 saved.")
+else:
+    print(f"Figure 4 skipped: {CALIBRATION} does not exist yet.")
 print("\nAll figures saved to plots/figures/")

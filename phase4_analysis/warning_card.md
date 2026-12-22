@@ -1,4 +1,6 @@
 # Early Warning Card
+
+> Correction, December 2026: the KL divergence rows below used wrong smoothing and are withdrawn.
 ## Model Collapse Observatory: Phase 4 Analysis
 
 **Model:** DistilGPT-2 (82M parameters)  

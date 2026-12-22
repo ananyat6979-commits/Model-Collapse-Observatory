@@ -253,7 +253,8 @@ def run_analysis(measurements_path: Path, output_dir: Path):
     print("NOTABLE FINDINGS")
     print("=" * 65)
     print()
-    print("1. PPL INVERSION — strongest and earliest signal")
+    place = [sig for _, _, sig, _ in ranked].index("ppl_inversion_ratio") + 1
+    print(f"1. PPL INVERSION: number {place} of {len(ranked)} in detection order")
     ppl_data = analysis["ppl_inversion_ratio"]
     print(f"   Series: {ppl_data['series']}")
     print(f"   Total effect: {ppl_data['total_effect_pct']:+.1f}%")
@@ -261,7 +262,7 @@ def run_analysis(measurements_path: Path, output_dir: Path):
     print(f"   Monotonic: {ppl_data['is_monotonic']}")
     print(f"   H3 claim (PPL fires first): {'SUPPORTED' if h3 else 'REJECTED'}")
     print()
-    print("2. LEXICAL SIGNALS — clean, monotonic, expected direction")
+    print("2. LEXICAL SIGNALS")
     for sig in ["ttr", "entropy_1gram", "kl_div_1gram", "zipf_alpha"]:
         d = analysis[sig]
         print(f"   {sig:<20} effect={d['effect_size_proxy']:.2f}  "

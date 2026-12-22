@@ -91,7 +91,7 @@ def measure_lexical(docs, pack):
     lp = float(kl_dists.get("laplace_alpha", 1.0))
     kl = 0.0
     if uni_base and total > 0:
-        bt = sum(uni_base.values())
+        bt = kl_dists["unigram_total_tokens"]  # probabilities back to counts, so lp stays small
         vs = len(uni_base)
         def bp(w): return (uni_base.get(w,0)*bt + lp) / (bt + lp*(vs+1))
         for w, c in vocab.items():

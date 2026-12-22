@@ -4,14 +4,14 @@ MCO Phase 5: Real Dataset Contamination Index
 Scores multiple real training datasets using the MCO measurement framework.
 
 Datasets:
-  1. Wikipedia held-out (negative control, known human)
-  2. C4 validation split (web-crawled, expected low-moderate contamination)
-  3. The Pile Common Crawl subset (expected moderate contamination)
+  1. Wikipedia held-out (negative control, known human, not in the baseline corpus)
+  2. C4 validation split (web-crawled, contamination unknown)
+  3. The Pile Common Crawl subset (contamination unknown)
+  4. TinyStories (known synthetic)
 
 Usage:
+    python phase5_index/measure_anchors.py                      # once, before scoring
     python phase5_index/run_dataset.py --dataset wikipedia_holdout
-    python phase5_index/run_dataset.py --dataset c4
-    python phase5_index/run_dataset.py --dataset pile_cc
 
 Requires: datasets, sentence-transformers, torch, scipy
 """
@@ -20,84 +20,63 @@ import argparse
 import json
 import math
 import pickle
+import sys
 import time
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
 import numpy as np
-import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from phase3_measurements.layers.lexical import compute_kl_divergence
 
 
 # ── Configuration ─────────────────────────────────────────────────────────────
 
 REFERENCE_PACK   = Path("phase1_baseline/reference_pack.pkl")
-CORPUS_FILE      = Path("phase1_baseline/corpus/documents.jsonl")
+HOLDOUT_FILE     = Path("phase5_index/holdout/control.jsonl")
+ANCHORS_FILE     = Path("phase5_index/anchors.json")
 OUTPUT_DIR       = Path("phase5_index/results")
-OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
 SEED      = 42
 N_SAMPLES = 1000   # documents per dataset
 PPL_SAMPLES = 200  # PPL subsample
+# TTR falls and KL changes as a sample grows, so every sample is cut to the same token count.
+LEXICAL_TOKENS = 75_000
 
-# Effect sizes from Phase 4 Mann-Whitney tests, used for principled weighting
-# Higher effect_r = more reliable signal = higher weight in composite index
-SIGNAL_WEIGHTS = {
-    "lexical_ttr":        0.865,  # effect_r from G0 vs G1 Mann-Whitney
-    "lexical_kl":         0.865,
-    "ppl_predictability": 0.865,
-    "semantic_coverage":  0.300,  # lower weight: unreliable signal at this scale
-    # tail mass excluded, domain mismatch makes it unreliable for real datasets
-}
-WEIGHT_SUM = sum(SIGNAL_WEIGHTS.values())
+SEMANTIC_WEIGHT = 0.300  # a judgement, not a measurement: the signal is weak at this scale
+# Tail mass is excluded: domain mismatch makes it unreliable for real datasets.
 
-# Phase 3 calibration anchors (from R=0.5 simulation)
-# G0 = clean generated text baseline, G3 = maximally collapsed
-CALIBRATION = {
-    "ttr_g0":   0.11227,  "ttr_g3":   0.05847,
-    "kl_g0":    5.05662,  "kl_g3":    5.38296,
-    "ppl_baseline": 44.44,  # Wikipedia human baseline PPL under G0
-}
+
+def read_jsonl(path):
+    with open(path, encoding="utf-8") as f:
+        return [json.loads(line) for line in f if line.strip()]
 
 
 # ── Dataset loaders ───────────────────────────────────────────────────────────
 
-def load_wikipedia_holdout(n=N_SAMPLES, seed=SEED):
+def load_wikipedia_holdout(n=N_SAMPLES):
     """
-    20% held-out Wikipedia documents from Phase 1 corpus.
-    This is the NEGATIVE CONTROL, known human text.
-    Expected composite index: < 0.20
+    The NEGATIVE CONTROL: human Wikipedia documents that are not in the baseline
+    corpus and not in the calibration mixtures. Written by phase5_index/holdout.py.
     """
-    docs = []
-    with open(CORPUS_FILE, encoding="utf-8") as f:
-        all_docs = [json.loads(line)["text"] for line in f]
-
-    rng = np.random.default_rng(seed + 999)  # different seed from training split
-    n_holdout = int(0.2 * len(all_docs))
-    holdout_idx = rng.choice(len(all_docs), size=n_holdout, replace=False)
-    holdout = [all_docs[i] for i in holdout_idx]
-
-    sample_idx = rng.choice(len(holdout), size=min(n, len(holdout)), replace=False)
-    docs = [holdout[i] for i in sorted(sample_idx)]
-
-    print(f"  Wikipedia holdout: {len(docs)} docs (from {n_holdout} held-out)")
-    print(f"  Sample: {docs[0][:120]}...")
+    docs = [d["text"] for d in read_jsonl(HOLDOUT_FILE)][:n]
+    print(f"  Wikipedia holdout: {len(docs)} docs")
     return docs, {
-        "dataset_name": "Wikipedia Phase 1 holdout (20%)",
+        "dataset_name": "Wikipedia, outside the baseline corpus",
         "ground_truth": "known human, negative control",
-        "expected_composite": "< 0.20",
     }
 
 
 def load_c4(n=N_SAMPLES, seed=SEED):
     """
     C4 validation split: web-crawled, filtered Common Crawl.
-    Expected composite index: 0.15-0.35 (moderate web contamination).
     """
     from datasets import load_dataset
     print("  Loading C4 validation split (streaming)...")
-    ds = load_dataset("allenai/c4", "en", split="validation", streaming=True,
-                      trust_remote_code=True)
+    ds = load_dataset("json", split="train", streaming=True,
+                      data_files="hf://datasets/allenai/c4/en/c4-validation.*.json.gz")
     ds = ds.shuffle(seed=seed, buffer_size=10000)
     docs = []
     for item in ds:
@@ -113,29 +92,18 @@ def load_c4(n=N_SAMPLES, seed=SEED):
         "dataset_version": "en",
         "dataset_source_url": "https://huggingface.co/datasets/allenai/c4",
         "ground_truth": "unknown, web crawl with quality filtering",
-        "expected_composite": "~0.0 (floors at zero, web TTR exceeds calibration range)",
-        "calibration_note": "C4 TTR ~0.18 exceeds G0 anchor 0.112. Score near 0 means more diverse than calibration range, not confirmed human.",
     }
 
 
 def load_pile_cc(n=N_SAMPLES, seed=SEED):
     """
-    The Pile: Common Crawl subset (Pile-CC).
-    Most internet-representative pretraining data.
-    Expected composite index: 0.20-0.45.
+    The Pile: Common Crawl subset (Pile-CC), read from the copy without the
+    copyrighted parts, because the original is no longer distributed.
     """
     from datasets import load_dataset
     print("  Loading The Pile Common Crawl subset (streaming)...")
-    try:
-        ds = load_dataset("EleutherAI/pile", "default", split="train",
-                          streaming=True, trust_remote_code=True)
-        ds = ds.filter(lambda x: x.get("meta", {}).get("pile_set_name") == "Pile-CC")
-    except Exception:
-        # Fallback: use the deduplicated version
-        print("  Falling back to monology/pile-uncopyrighted...")
-        ds = load_dataset("monology/pile-uncopyrighted", split="train",
-                          streaming=True, trust_remote_code=True)
-
+    ds = load_dataset("monology/pile-uncopyrighted", split="train", streaming=True)
+    ds = ds.filter(lambda x: x["meta"].get("pile_set_name") == "Pile-CC")
     ds = ds.shuffle(seed=seed, buffer_size=10000)
     docs = []
     for item in ds:
@@ -147,22 +115,59 @@ def load_pile_cc(n=N_SAMPLES, seed=SEED):
     print(f"  Pile-CC: {len(docs)} docs loaded")
     print(f"  Sample: {docs[0][:120]}...")
     return docs, {
-        "dataset_name": "EleutherAI/pile (Common Crawl subset)",
-        "dataset_source_url": "https://huggingface.co/datasets/EleutherAI/pile",
-        "ground_truth": "unknown, internet crawl, expected partial synthetic contamination",
-        "expected_composite": "~0.0 (floors at zero, web TTR exceeds calibration range)",
-        "calibration_note": "Pile-CC TTR ~0.20 exceeds G0 anchor 0.112. Score near 0 means more diverse than calibration range.",
+        "dataset_name": "monology/pile-uncopyrighted (Pile-CC)",
+        "dataset_source_url": "https://huggingface.co/datasets/monology/pile-uncopyrighted",
+        "ground_truth": "unknown, internet crawl",
     }
+
+
+def load_tinystories(n=N_SAMPLES, seed=SEED):
+    """TinyStories: children's stories written by GPT-3.5 and GPT-4."""
+    from datasets import load_dataset
+    print("  Loading TinyStories (streaming)...")
+    ds = load_dataset("roneneldan/TinyStories", split="train", streaming=True)
+    ds = ds.shuffle(seed=seed, buffer_size=10000)
+    docs = []
+    for item in ds:
+        text = item["text"].strip()
+        if len(text.split()) >= 30:
+            docs.append(text[:2000])
+        if len(docs) >= n:
+            break
+    print(f"  TinyStories: {len(docs)} docs loaded")
+    return docs, {
+        "dataset_name": "roneneldan/TinyStories",
+        "dataset_source_url": "https://huggingface.co/datasets/roneneldan/TinyStories",
+        "ground_truth": "100% synthetic (GPT-3.5 and GPT-4)",
+    }
+
+
+LOADERS = {
+    "wikipedia_holdout": load_wikipedia_holdout,
+    "c4":                load_c4,
+    "pile_cc":           load_pile_cc,
+    "tinystories":       load_tinystories,
+}
 
 
 # ── Measurement functions ─────────────────────────────────────────────────────
 
-def measure_lexical(docs, pack):
-    kl_dists = pack.get("kl_distributions", {})
-    uni_base = kl_dists.get("unigram_distribution", {})
-    lp = float(kl_dists.get("laplace_alpha", 1.0))
+def first_tokens(docs, limit=LEXICAL_TOKENS):
+    """The first `limit` whitespace tokens of the documents, still split by document."""
+    kept, left = [], limit
+    for doc in docs:
+        kept.append(doc.split()[:left])
+        left -= len(kept[-1])
+        if left == 0:
+            return kept
+    raise ValueError(f"the sample has {limit - left:,} tokens, and lexical signals need {limit:,}")
 
-    tokenized = [d.split() for d in docs]
+
+def measure_lexical(docs, pack):
+    kl_dists = pack["kl_distributions"]
+    uni_base = kl_dists["unigram_distribution"]
+
+    tokenized = first_tokens(docs)
     all_tokens = [t for toks in tokenized for t in toks]
     vocab = Counter(all_tokens)
     total = len(all_tokens)
@@ -176,17 +181,8 @@ def measure_lexical(docs, pack):
         s = sum(counts.values())
         return -sum((c/s)*math.log2(c/s) for c in counts.values()) if s else 0
 
-    kl = 0.0
-    if uni_base and total > 0:
-        bt = sum(uni_base.values())
-        vs = len(uni_base)
-        for w, c in vocab.items():
-            gp = c / total
-            raw = uni_base.get(w, 0.0)
-            b = (raw * bt + lp) / (bt + lp * (vs + 1))
-            if gp > 0 and b > 0:
-                kl += gp * math.log2(gp / b)
-        kl = max(0.0, kl)
+    kl = compute_kl_divergence([" ".join(toks) for toks in tokenized], uni_base,
+                               kl_dists["unigram_total_tokens"], kl_dists["laplace_alpha"])
 
     lex_b = pack.get("lexical", {})
     be = lex_b.get("entropy_1gram", None)
@@ -241,6 +237,7 @@ def measure_semantic(docs, pack, encoder):
 
 
 def measure_ppl(docs, pack, device="cpu"):
+    import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
     rng = np.random.default_rng(SEED)
@@ -286,118 +283,77 @@ def measure_ppl(docs, pack, device="cpu"):
 
 # ── Composite index ───────────────────────────────────────────────────────────
 
-def compute_composite(lex, sem, ppl_result):
+def load_anchors():
+    if not ANCHORS_FILE.exists():
+        raise FileNotFoundError(f"{ANCHORS_FILE} is missing: run python phase5_index/measure_anchors.py first")
+    with open(ANCHORS_FILE, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def compute_composite(lex, sem, ppl_result, anchors):
     """
     Weighted composite contamination index.
 
-    Weights derived from Phase 4 Mann-Whitney effect sizes.
-    Range: 0 (clean human text) to 1 (maximally collapsed synthetic).
-
-    Tail mass excluded, domain-dependent, unreliable for cross-domain application.
+    Each signal is placed between its value on G0 text (0, clean generated text) and on
+    G3 text (1, collapsed text). The anchors were measured with the same functions,
+    sample size and units as the datasets. The weights are the G0 against G3 effect sizes.
     """
-    c = CALIBRATION
-    component_scores = {}
-
-    # TTR: lower = more contaminated
-    # Anchors: G0=0.112 (clean generated), G3=0.058 (collapsed)
-    ttr = lex.get("ttr", 0.112)
-    ttr_score = max(0.0, min(1.0, (c["ttr_g0"] - ttr) / (c["ttr_g0"] - c["ttr_g3"])))
-    component_scores["lexical_ttr"] = round(ttr_score, 4)
-
-    # KL divergence: higher = more contaminated
-    kl = lex.get("kl_div_1gram", c["kl_g0"])
-    kl_score = max(0.0, min(1.0, (kl - c["kl_g0"]) / (c["kl_g3"] - c["kl_g0"])))
-    component_scores["lexical_kl"] = round(kl_score, 4)
-
-    # PPL ratio: higher = G0 finds it more predictable = more synthetic-like
-    ppl_r = ppl_result.get("ppl_ratio_vs_baseline") or 1.0
-    # Anchors: 1.0 = human baseline PPL, 2.73 = G3 collapsed ratio
-    ppl_score = max(0.0, min(1.0, (ppl_r - 1.0) / (2.73 - 1.0)))
-    component_scores["ppl_predictability"] = round(ppl_score, 4)
-
-    # Semantic coverage: lower coverage = less diverse = more contaminated
-    cov = sem.get("semantic_coverage", 1.0)
-    # Inverted: high coverage (diverse) → low contamination score
-    cov_score = max(0.0, min(1.0, 1.0 - cov))
-    component_scores["semantic_coverage"] = round(cov_score, 4)
-
-    # Weighted composite using effect sizes as weights
-    weighted_sum = sum(
-        SIGNAL_WEIGHTS[k] * component_scores[k]
-        for k in SIGNAL_WEIGHTS
-    )
-    composite = round(weighted_sum / WEIGHT_SUM, 4)
-
-    return composite, component_scores
-
-
-# ── Synthetic fraction estimation ─────────────────────────────────────────────
-
-def estimate_synthetic_fraction(composite):
-    """
-    Point estimate + 95% CI for synthetic fraction.
-
-    Method: linear interpolation on Phase 3 calibration curve.
-    G0 (k=0, R=0.5) composite ≈ 0.0 (by construction)
-    G1 composite ≈ 0.35 → ~50% synthetic exposure
-    G3 composite ≈ 1.0 → ~94% cumulative synthetic exposure
-
-    This is a rough estimate. The true relationship is nonlinear.
-    CI width reflects calibration uncertainty, not sampling error.
-    """
-    # Conservative linear estimate
-    point = round(min(1.0, max(0.0, composite)), 3)
-    ci_width = 0.20  # ±20% reflects calibration uncertainty
-    return {
-        "point_estimate": point,
-        "ci_lower_95": round(max(0.0, point - ci_width), 3),
-        "ci_upper_95": round(min(1.0, point + ci_width), 3),
-        "estimation_method": "calibrated_linear_interpolation_phase3_distilgpt2_r05",
-        "note": (
-            "NOT a calibrated probability. This is the composite index score: how far "
-            "the dataset's statistics fall toward the DistilGPT-2 collapsed distribution. "
-            "Score=0.0 means 'at least as diverse as DistilGPT-2 outputs', NOT 'confirmed human'. "
-            "Score=1.0 means 'as collapsed as G3 at R=0.5', NOT '100% synthetic'."
-        ),
+    values = {
+        "lexical_ttr": lex["ttr"],
+        "lexical_kl": lex["kl_div_1gram"],
+        "ppl_predictability": ppl_result["ppl_ratio_vs_baseline"],
     }
+    weights = {**{k: anchors[k]["effect_r"] for k in values}, "semantic_coverage": SEMANTIC_WEIGHT}
+    scores = {}
+    for signal, value in values.items():
+        g0, g3 = anchors[signal]["g0"], anchors[signal]["g3"]
+        scores[signal] = max(0.0, min(1.0, (value - g0) / (g3 - g0)))
+    # Inverted: high coverage (diverse) gives a low contamination score
+    scores["semantic_coverage"] = max(0.0, min(1.0, 1.0 - sem["semantic_coverage"]))
+
+    composite = sum(weights[k] * scores[k] for k in scores) / sum(weights.values())
+    return round(composite, 4), {k: round(v, 4) for k, v in scores.items()}, weights
 
 
 # ── Main ──────────────────────────────────────────────────────────────────────
 
-def run(dataset_name: str):
-    print("=" * 60)
-    print(f"MCO Phase 5 — {dataset_name}")
-    print("=" * 60)
-
-    # Load reference pack
+def load_pack():
+    """The Phase 1 reference pack and the measurements stored next to it."""
     with open(REFERENCE_PACK, "rb") as f:
         pack = pickle.load(f)
-    for fname, key in [
-        ("phase1_baseline/measurements/lexical_baseline.json",          "lexical"),
-        ("phase1_baseline/measurements/semantic_baseline.json",         "semantic"),
-        ("phase1_baseline/measurements/ppl_baseline.json",              "ppl_baseline"),
-        ("phase1_baseline/measurements/kl_baseline_distributions.json", "kl_distributions"),
+    for name, key in [
+        ("lexical_baseline",          "lexical"),
+        ("semantic_baseline",         "semantic"),
+        ("ppl_baseline",              "ppl_baseline"),
+        ("kl_baseline_distributions", "kl_distributions"),
     ]:
-        with open(fname) as f:
+        with open(f"phase1_baseline/measurements/{name}.json", encoding="utf-8") as f:
             pack[key] = json.load(f)
+    return pack
 
+
+def load_encoder(pack):
+    import torch
     from sentence_transformers import SentenceTransformer
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    encoder = SentenceTransformer(pack.get("encoder_id",
-        "sentence-transformers/all-MiniLM-L6-v2"))
+    encoder = SentenceTransformer(pack["encoder_id"])
     encoder.eval()
     for p in encoder.parameters(): p.requires_grad = False
+    return encoder, device
+
+
+def run(dataset_name: str):
+    print("=" * 60)
+    print(f"MCO Phase 5: {dataset_name}")
+    print("=" * 60)
+
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    anchors = load_anchors()
+    pack = load_pack()
+    encoder, device = load_encoder(pack)
 
     # Load dataset
-    loaders = {
-        "wikipedia_holdout": load_wikipedia_holdout,
-        "c4":                load_c4,
-        "pile_cc":           load_pile_cc,
-    }
-    if dataset_name not in loaders:
-        raise ValueError(f"Unknown dataset: {dataset_name}. Choose from: {list(loaders)}")
-
-    docs, metadata = loaders[dataset_name]()
+    docs, metadata = LOADERS[dataset_name]()
 
     # Measure
     t0 = time.time()
@@ -417,8 +373,7 @@ def run(dataset_name: str):
     elapsed = round((time.time() - t0) / 60, 1)
 
     # Composite
-    composite, component_scores = compute_composite(lex, sem, ppl)
-    synthetic_est = estimate_synthetic_fraction(composite)
+    composite, component_scores, weights = compute_composite(lex, sem, ppl, anchors)
 
     # Build index entry
     entry = {
@@ -440,11 +395,11 @@ def run(dataset_name: str):
             "composite_contamination_index": composite,
         },
         "component_scores": component_scores,
-        "signal_weights_used": SIGNAL_WEIGHTS,
-        "contamination_signal_strength": synthetic_est,
-        "calibration_anchors": CALIBRATION,
+        "signal_weights_used": weights,
+        "calibration_anchors": anchors,
         "caveats": [
-            "Calibrated against DistilGPT-2 (82M) simulations at 5k-document scale, R=0.5",
+            "Calibrated against DistilGPT-2 (82M) simulations, R=0.5",
+            f"Lexical signals use the first {LEXICAL_TOKENS:,} tokens of every sample",
             "Reference encoder: all-MiniLM-L6-v2. Results not comparable across encoder choices",
             "Tail mass excluded from composite index — domain-dependent signal",
             "Semantic coverage: unreliable for diverse synthetic datasets (low weight applied)",
@@ -465,21 +420,19 @@ def run(dataset_name: str):
     print(f"RESULTS — {metadata['dataset_name']}")
     print(f"{'='*60}")
     print(f"  Ground truth:  {metadata.get('ground_truth', 'unknown')}")
-    print(f"  Expected range:{metadata.get('expected_composite', 'N/A')}")
     print()
     print(f"  COMPOSITE INDEX: {composite:.4f} / 1.0")
     print()
     for sig, score in component_scores.items():
-        w = SIGNAL_WEIGHTS.get(sig, 0)
+        w = weights[sig]
         bar = "█" * int(score * 20)
         print(f"  {sig:<25} {score:.4f}  (weight={w:.3f})  |{bar:<20}|")
     print()
-    print(f"  Raw values:")
-    print(f"    TTR:         {lex['ttr']:.4f}  (Wikipedia: 0.1423, G3: 0.0585)")
-    print(f"    KL div:      {lex['kl_div_1gram']:.4f}  (G0: 5.057, G3: 5.383)")
-    print(f"    PPL under G0:{ppl['mean_ppl_under_g0']:.2f}  (Wikipedia: 44.44)")
-    print(f"    PPL ratio:   {ppl['ppl_ratio_vs_baseline']:.4f}  (G0: 1.0, G3: ~2.73)")
-    print(f"    Semantic cov:{sem['semantic_coverage']:.4f}")
+    print(f"  Raw values (G0 and G3 are the anchors):")
+    for name, signal, value in [("TTR", "lexical_ttr", lex["ttr"]), ("KL div", "lexical_kl", lex["kl_div_1gram"]),
+                                ("PPL ratio", "ppl_predictability", ppl["ppl_ratio_vs_baseline"])]:
+        print(f"    {name:<13}{value:.4f}  (G0: {anchors[signal]['g0']:.4f}, G3: {anchors[signal]['g3']:.4f})")
+    print(f"    Semantic cov {sem['semantic_coverage']:.4f}")
     print()
     print(f"  Written to: {out_file}")
     print(f"  Runtime: {elapsed} min")
@@ -499,7 +452,6 @@ def run(dataset_name: str):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--dataset", required=True,
-                        choices=["wikipedia_holdout", "c4", "pile_cc"])
+    parser.add_argument("--dataset", required=True, choices=list(LOADERS))
     args = parser.parse_args()
     run(args.dataset)

@@ -46,6 +46,7 @@ phase1_baseline/measurements/semantic_embeddings_pca.npy
 # Jupyter/Kaggle
 .ipynb_checkpoints/
 *.ipynb
+!phase5_index/rescore_on_kaggle.ipynb
 
 # OS
 .DS_Store

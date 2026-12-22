@@ -3,8 +3,9 @@ Creates five synthetic/human mixtures at known contamination fractions:
   0%, 25%, 50%, 75%, 100% synthetic
 
 Uses G3 outputs (most collapsed, R=0.5) as the synthetic source.
-Human docs come from a held-out 20% of the Phase 1 Wikipedia corpus
-(different random seed from the training split to avoid overlap).
+Human docs come from phase5_index/holdout.py: Wikipedia articles that are neither in
+the Phase 1 corpus nor in the negative control. Synthetic docs are G3 outputs that the
+index anchors do not use.
 
 Hypothesis (pre-experiment):
   composite_index should increase monotonically with synthetic fraction.
@@ -17,6 +18,7 @@ Usage:
     python create_mixtures.py
 
 Pre-condition:
+    Run python phase5_index/holdout.py.
     Download G3_outputs/synthetic.jsonl from Kaggle dataset
     ananyatiwari0212/mco-phase2-artifacts and place at:
     phase2_simulation/G3_outputs/synthetic.jsonl
@@ -27,9 +29,11 @@ import random
 import sys
 from pathlib import Path
 
+from phase5_index.measure_anchors import split_generated
+
 SEED     = 42
 N_TOTAL  = 1000
-CORPUS   = Path("phase1_baseline/corpus/documents.jsonl")
+HUMAN    = Path("phase5_index/holdout/mixtures.jsonl")
 G3_OUT   = Path("phase2_simulation/G3_outputs/synthetic.jsonl")
 OUT_DIR  = Path("phase5_index/calibration")
 
@@ -47,9 +51,9 @@ def main():
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     rng = random.Random(SEED)
 
-    print("Loading human corpus...")
-    human_docs = load_jsonl(CORPUS)
-    print(f"  {len(human_docs)} human documents loaded")
+    print("Loading held-out human documents...")
+    holdout = load_jsonl(HUMAN)
+    print(f"  {len(holdout)} human documents loaded")
 
     if not G3_OUT.exists():
         print(f"\nERROR: {G3_OUT} not found.")
@@ -58,15 +62,8 @@ def main():
         sys.exit(1)
 
     print("Loading G3 synthetic outputs...")
-    synth_docs = load_jsonl(G3_OUT)
+    _, synth_docs = split_generated(load_jsonl(G3_OUT), N_TOTAL)
     print(f"  {len(synth_docs)} synthetic documents (G3, R=0.5, DistilGPT-2)")
-
-    # Holdout split: use different seed from training to avoid overlap
-    all_idx = list(range(len(human_docs)))
-    rng_holdout = random.Random(SEED + 999)
-    holdout_idx = set(rng_holdout.sample(all_idx, len(all_idx) // 5))
-    holdout = [human_docs[i] for i in sorted(holdout_idx)]
-    print(f"  Human holdout (20%): {len(holdout)} docs")
 
     assert len(holdout)  >= N_TOTAL, f"Need {N_TOTAL} holdout docs, have {len(holdout)}"
     assert len(synth_docs) >= N_TOTAL, f"Need {N_TOTAL} synth docs, have {len(synth_docs)}"
@@ -103,7 +100,7 @@ def main():
             "seed": SEED,
             "n_total_per_mixture": N_TOTAL,
             "synthetic_source": "G3_outputs (DistilGPT-2, R=0.5, k=3)",
-            "human_source": "Wikipedia holdout 20% (seed=42+999, no overlap with training)",
+            "human_source": "phase5_index/holdout/mixtures.jsonl, no article shared with the baseline corpus",
             "hypothesis": "composite_index increases monotonically with synthetic fraction",
             "expected": {"0pct": 0.02, "25pct": 0.15, "50pct": 0.35, "75pct": 0.55, "100pct": 0.65},
             "mixtures": results,

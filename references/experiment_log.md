@@ -333,3 +333,13 @@ This is a 2-3 month project and is documented as future work.
 **Next step:** Phase 5 is complete as a pilot. Document calibration limitation
 in INDEX_SCHEMA.md and warning_card.md. Mark Phase 5 signed off.
 The measurement framework is validated for its stated scope.
+
+---
+
+## Correction, December 2026
+- All KL divergence values above used the wrong smoothing and are withdrawn. They are almost a
+  constant minus the unigram entropy.
+- The EXP-007 index scores are withdrawn. Reasons: `phase5_index/withdrawn/README.md`.
+- "Zero distribution overlap" (U=0, effect_r=0.865) compared ppl_G0 / ppl_Gk with the value
+  1, which that ratio has for every G0 text by definition. On ppl_Gk itself effect_r is
+  0.747 (G1), 0.825 (G2) and 0.852 (G3).
