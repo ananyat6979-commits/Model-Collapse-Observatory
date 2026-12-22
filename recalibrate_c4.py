@@ -93,14 +93,14 @@ def build_lexical_baseline(docs):
     zipf_alpha = float(-res[0][1])
 
     # Unigram distribution for KL
-    unigram = {w: c/total for w, c in vocab.items()}
+    unigram = {w: c/total for w, c in vocab.most_common(50000)}
 
     return {
         "corpus_ttr": round(len(vocab)/total, 6),
         "entropy_1gram": round(ngram_entropy(1), 6),
         "entropy_3gram": round(ngram_entropy(3), 6),
         "zipf_alpha": round(zipf_alpha, 6),
-        "unigram_distribution": dict(list(unigram.items())[:50000]),
+        "unigram_distribution": unigram,
         "laplace_alpha": 1.0,
         "n_tokens": total,
         "n_docs": len(docs),
@@ -218,6 +218,7 @@ def main():
         },
         "kl_distributions": {
             "unigram_distribution": lex_baseline["unigram_distribution"],
+            "unigram_total_tokens": lex_baseline["n_tokens"],
             "laplace_alpha": lex_baseline["laplace_alpha"],
         },
         "ppl_baseline": {"mean_ppl": 70.46},  # C4 baseline PPL under distilgpt2
@@ -240,7 +241,6 @@ def main():
     print(f"  {'Cosine dist':<25} {'0.9656':>12} {sem_baseline['avg_pairwise_cosine_distance']:>12.4f}")
     print(f"  {'Tail threshold':<25} {'7.4914':>12} {sem_baseline['tail_threshold']:>12.4f}")
     print()
-    print("Next step: run score_with_c4_baseline.py to re-score all datasets")
 
 
 if __name__ == "__main__":

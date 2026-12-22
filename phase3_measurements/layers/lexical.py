@@ -52,6 +52,7 @@ def _fit_zipf_alpha(sorted_counts: list[int]) -> float:
 def compute_kl_divergence(
     generated_texts: list[str],
     baseline_unigram_dist: dict[str, float],
+    baseline_tokens: int,
     laplace_alpha: float = 1.0,
 ) -> float:
     """
@@ -65,6 +66,9 @@ def compute_kl_divergence(
 
     As collapse proceeds: KL(generated||baseline) INCREASES — model generates
     text that deviates more and more from what humans write.
+
+    baseline_tokens is the token count of the baseline corpus. It turns the stored
+    probabilities back into counts, so that laplace_alpha stays a small correction.
     """
     gen_counts: Counter = Counter()
     for t in generated_texts:
@@ -73,13 +77,12 @@ def compute_kl_divergence(
     if total == 0:
         return float("inf")
 
-    baseline_total = sum(baseline_unigram_dist.values())
     vocab_size = len(baseline_unigram_dist)
 
     def bp(word: str) -> float:
         raw = baseline_unigram_dist.get(word, 0.0)
-        return (raw * baseline_total + laplace_alpha) / (
-            baseline_total + laplace_alpha * (vocab_size + 1)
+        return (raw * baseline_tokens + laplace_alpha) / (
+            baseline_tokens + laplace_alpha * (vocab_size + 1)
         )
 
     kl = 0.0
@@ -137,7 +140,8 @@ def measure(
     kl_dists = baseline_pack.get("kl_distributions", {})
     uni_baseline = kl_dists.get("unigram_distribution", {})
     laplace = float(kl_dists.get("laplace_alpha", 1.0))
-    kl_div_1g = compute_kl_divergence(generated_samples, uni_baseline, laplace) \
+    kl_div_1g = compute_kl_divergence(
+        generated_samples, uni_baseline, kl_dists["unigram_total_tokens"], laplace) \
         if uni_baseline else 0.0
 
     # Zipf fit
@@ -210,6 +214,7 @@ if __name__ == "__main__":
                 "the": 0.05, "cat": 0.02, "sat": 0.02, "on": 0.03,
                 "mat": 0.01, "a": 0.04, "in": 0.03,
             },
+            "unigram_total_tokens": 10_000,
             "laplace_alpha": 1,
         },
     }
