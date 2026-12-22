@@ -360,5 +360,5 @@ are limited to the conditions tested.
 
 ## License
 
-Code: MIT. Measurement artifacts (reference_pack.pkl, results JSON): CC BY 4.0.
+Code: MIT, see [LICENSE](LICENSE). Measurement artifacts (reference_pack.pkl, results JSON): CC BY 4.0, not covered by that file.
 Wikipedia corpus used under CC BY-SA 3.0 (Wikimedia Foundation).
