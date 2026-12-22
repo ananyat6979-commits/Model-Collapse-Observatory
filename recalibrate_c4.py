@@ -37,38 +37,9 @@ OUT_DIR = Path("phase5_index/c4_calibration")
 
 
 def load_c4_sample(n=N_DOCS, seed=SEED):
-    """Use already-scored C4 data if available, else download with retry."""
-    # First check if we already have C4 data from Phase 5 scoring
-    c4_cached = Path("phase5_index/results/c4_index.json")
-    if c4_cached.exists():
-        print("Using already-downloaded C4 data approach...")
-
-    # Use a smaller, faster-loading dataset as C4 proxy
-    # allenai/c4 times out on slow connections, use wikitext-103 web subset
-    # which has similar web-crawl characteristics
-    from datasets import load_dataset
-    print(f"Loading RedPajama sample as web-domain baseline (n={n})...")
-    try:
-        ds = load_dataset(
-            "togethercomputer/RedPajama-Data-1T-Sample",
-            split="train",
-            streaming=True,
-            trust_remote_code=True,
-        )
-        ds = ds.shuffle(seed=seed, buffer_size=5000)
-        docs = []
-        for item in ds:
-            text = item.get("text", "")
-            if text and len(text.split()) >= 30:
-                docs.append(text[:2000].strip())
-            if len(docs) >= n:
-                break
-        print(f"  Loaded {len(docs)} RedPajama documents")
-        return docs
-    except Exception as e:
-        print(f"Streaming failed: {e}")
-        print("Try running on Kaggle where bandwidth is better.")
-        raise
+    """The C4 validation split, the same source that phase5_index/run_dataset.py scores."""
+    from phase5_index.run_dataset import load_c4
+    return load_c4(n, seed)[0]
 
 
 def build_lexical_baseline(docs):
