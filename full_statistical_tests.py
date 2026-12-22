@@ -5,10 +5,11 @@ from scipy import stats
 with open("phase3_measurements/results/lexical_per_doc.json") as f:
     lex = {int(k): v for k, v in json.load(f).items()}
 
-with open("phase3_measurements/results/all_measurements_v2.json") as f:
+with open("phase3_measurements/results/all_measurements_merged.json") as f:
     ppl_data = {r["generation_k"]: r for r in json.load(f)}
 
-alpha_bonf = 0.01 / (3 * 3)  # 3 signals × 3 generations = 9 tests
+# Per-document KL is left out: the stored values used the wrong smoothing and G0's texts are needed to redo them.
+alpha_bonf = 0.01 / (2 * 3)  # 2 signals × 3 generations = 6 tests
 
 print("="*65)
 print("FULL STATISTICAL TESTS — All Layers")
@@ -16,8 +17,8 @@ print(f"Bonferroni threshold: p < {alpha_bonf:.4f}")
 print("="*65)
 
 g0_ttr = lex[0]["ttr_per_doc"]
-g0_kl  = lex[0]["kl_per_doc"]
-g0_ppl = ppl_data[0]["perplexity_inversion_fixed"]["ppl_ratios_per_sample"]
+# ppl_Gk itself, not the ratio: the ratio is 1 for every G0 text by definition, so it separates any two groups.
+g0_ppl = ppl_data[0]["perplexity_inversion"]["ppl_gk_per_sample"]
 
 print(f"\n{'Signal':<12} {'G0 mean':>9} {'Gk mean':>9} {'U':>8} {'p':>10} {'effect_r':>9} {'sig':>5}")
 print("-"*65)
@@ -25,8 +26,7 @@ print("-"*65)
 for k in [1, 2, 3]:
     for signal, g0_vals, gk_key, gk_sub in [
         ("TTR",  g0_ttr, "ttr_per_doc", None),
-        ("KL",   g0_kl,  "kl_per_doc",  None),
-        ("PPL",  g0_ppl, "ppl_ratios_per_sample", "perplexity_inversion_fixed"),
+        ("ppl_Gk", g0_ppl, "ppl_gk_per_sample", "perplexity_inversion"),
     ]:
         if gk_sub:
             gk_vals = ppl_data[k][gk_sub][gk_key]

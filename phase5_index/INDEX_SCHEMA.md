@@ -39,18 +39,13 @@ for interpreting scores.
   },
 
   "signal_weights_used": {
-    "lexical_ttr": 0.865,
-    "lexical_kl": 0.865,
-    "ppl_predictability": 0.865,
+    "lexical_ttr": "float- effect_r of the anchors",
+    "lexical_kl": "float- effect_r of the anchors",
+    "ppl_predictability": "float- effect_r of the anchors",
     "semantic_coverage": 0.300
   },
 
-  "estimated_synthetic_fraction": {
-    "point_estimate": "float- composite index value (see caveats)",
-    "ci_lower_95": "float",
-    "ci_upper_95": "float",
-    "estimation_method": "string"
-  },
+  "calibration_anchors": "object- contents of phase5_index/anchors.json",
 
   "caveats": ["array of strings- required"],
   "full_measurements": "object- raw layer outputs for reproducibility"
@@ -63,14 +58,14 @@ for interpreting scores.
 
 The composite index is a **normalized signal strength**, not a calibrated probability.
 
-A value of 0.0 means the dataset's statistical properties are identical to the
-Wikipedia human baseline used to calibrate this framework.
+A value of 0.0 means the dataset is at least as diverse as clean DistilGPT-2 output
+(k=0) on every signal.
 
 A value of 1.0 means the dataset's statistical properties match the most collapsed
 generation (k=3, R=0.5, DistilGPT-2) from the Phase 3 simulation.
 
 **It does NOT mean X% of the documents are synthetic.** It means the distribution of
-the sampled documents has shifted X fraction of the way from "Wikipedia-like" to
+the sampled documents has shifted X fraction of the way from "clean generated" to
 "fully collapsed." A dataset with many short, simple documents may score high
 without containing any AI-generated content. A dataset with carefully curated
 synthetic content that mimics human writing may score low.
@@ -81,18 +76,12 @@ The composite index is an **anomaly detector**, not a classifier.
 
 ## Calibration Anchors
 
-All scores are normalized against Phase 3 simulation results:
+`phase5_index/measure_anchors.py` measures G0 and G3 outputs and writes
+`phase5_index/anchors.json`. It uses the same functions, the same 1,000 documents and
+75,000 lexical tokens, and the same units as the scoring of a dataset.
 
-| Anchor | TTR | KL div | PPL ratio | Source |
-|---|---|---|---|---|
-| G0 (k=0, clean) | 0.1123 | 5.057 | 1.000 | Phase 3, DistilGPT-2 |
-| G3 (k=3, R=0.5) | 0.0585 | 5.383 | 2.725 | Phase 3, DistilGPT-2 |
-| Wikipedia holdout | expected < 0.20 | — | — | Negative control |
-| TinyStories |  0.7924 | — | — | Known 100% synthetic |
-
-**Signal weights** are derived from Phase 4 Mann-Whitney effect sizes:
-- lexical_ttr, lexical_kl, ppl_predictability: weight=0.865 (large effect, U=0)
-- semantic_coverage: weight=0.300 (weak signal at 5k document scale)
+**Signal weights** are the per-document effect sizes (effect_r, G0 against G3) in that
+file, except semantic_coverage, whose weight of 0.300 is a judgement.
 - tail mass: **excluded**, domain-dependent, not portable across domains
 
 ---
@@ -176,16 +165,11 @@ requires care:
 
 ## Comparison Table (as of Phase 5 pilot)
 
-| Dataset | Composite | TTR | PPL ratio | Ground truth | Notes |
-|---|---|---|---|---|---|
-| Wikipedia holdout (20%) | 0.026 | 0.227 | 0.905 | Known human | ✓ Negative control passed |
-| TinyStories |  0.7924 | 0.061 | 2.143 | 100% GPT-4 | ✓ Validation passed |
-| C4 validation | 0.023 | 0.185 | 0.631 | Human web | Floors at zero, TTR > calibration range |
-| Pile-CC subset | 0.016 | 0.221 | 0.834 | Human web | Floors at zero, TTR > calibration range |
+The pilot scores are [withdrawn](withdrawn/README.md). New ones come from
+`phase5_index/rescore_on_kaggle.ipynb`.
 
-**Reading these scores:** A score near 0 for C4 and Pile-CC does NOT confirm
-they are human. It means they are more diverse than the calibration range
-(G0 TTR=0.112). Web-domain recalibration is required for non-trivial scores.
+A score near 0 does NOT confirm that a dataset is human. It means the dataset is at
+least as diverse as G0 output.
 
 ---
 
@@ -198,7 +182,9 @@ git clone https://github.com/ananyat6979-commits/Model-Collapse-Observatory
 # Install dependencies
 pip install -r requirements.txt
 
-# Score a dataset
+# Prepare the held-out text and the anchors, then score a dataset
+python phase5_index/holdout.py
+python phase5_index/measure_anchors.py
 python phase5_index/run_dataset.py --dataset wikipedia_holdout
 python phase5_index/run_dataset.py --dataset c4
 python phase5_index/run_dataset.py --dataset pile_cc

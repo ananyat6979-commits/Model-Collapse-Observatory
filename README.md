@@ -8,13 +8,11 @@ the **perplexity inversion ratio** as the primary collapse detection signal.
 
 ## Key Findings
 
-**TinyStories validation:** framework correctly identifies heavily collapsed text (composite index 0.792/1.0, unified formula).
-
-
 **ppl_Gk, the generating model's own perplexity on its outputs, is the primary
 collapse signal.** It decreases monotonically with both generation number and
-contamination ratio, with zero distribution overlap between G0 and collapsed
-generations (Mann-Whitney U=0, p<0.001, effect_r=0.865).
+contamination ratio. A G0 text has a higher ppl_Gk than a collapsed text in 93.2%
+of pairs for G1, 97.7% for G2 and 99.3% for G3 (Mann-Whitney, p<0.001,
+effect_r=0.747, 0.825 and 0.852, 200 texts per generation).
 
 ```
 Generation k:    0      1      2      3      4
@@ -29,10 +27,14 @@ causing ppl_ref to decrease alongside ppl_Gk. Use ppl_Gk directly.
 
 **Lexical collapse is statistically significant at the per-document level:**
 - TTR: G0=0.689 → G3=0.352, effect_r=0.688, p<0.001
-- KL divergence: G0=10.77 → G3=11.31, effect_r=0.307, p<0.001
 
-All nine Mann-Whitney tests across three signals × three generation comparisons
-pass Bonferroni correction (threshold p < 0.0017).
+All six Mann-Whitney tests across two signals × three generation comparisons
+pass Bonferroni correction (threshold p < 0.0017). Run `python full_statistical_tests.py`.
+
+**Withdrawn in December 2026:** all KL divergence values and all contamination index
+scores, because the code that produced them was wrong. The code is corrected and
+tested, and the scores have to be measured again. See
+[what was wrong](phase5_index/withdrawn/README.md).
 
 ---
 
@@ -45,10 +47,6 @@ All results are scoped to:
 - **Corpus:** English Wikipedia, 5,000 documents, ~600k tokens
 - **Contamination:** Fixed ratio R=0.5 and R=0.25, k=4 generations
 - **Language:** English only
-
-The framework correctly identifies strongly collapsed synthetic text (TinyStories,
-composite index 0.7924/1.0). It does not generalize to diverse human web corpora
-(C4, Pile-CC) without domain-matched recalibration, a documented limitation.
 
 ---
 
@@ -87,14 +85,12 @@ MCO/
 │       └── signal_detection.json
 │
 ├── phase5_index/
-│   ├── run_tinystories.py     # TinyStories pilot
+│   ├── holdout.py             # human text outside the baseline corpus
+│   ├── measure_anchors.py     # the 0 and 1 of the index, and the weights
 │   ├── run_dataset.py         # multi-dataset scoring
+│   ├── rescore_on_kaggle.ipynb
 │   ├── INDEX_SCHEMA.md        # public schema + methodology
-│   └── results/
-│       ├── tinystories_index.json       # composite 0.7924 ✓
-│       ├── wikipedia_holdout_index.json # composite 0.026 (negative control ✓)
-│       ├── c4_index.json                # composite 0.023
-│       └── pile_cc_index.json           # composite 0.016
+│   └── withdrawn/             # earlier scores and why they are withdrawn
 │
 ├── references/
 │   ├── experiment_log.md      # hypothesis-first record for all experiments
@@ -120,35 +116,32 @@ MCO/
 | ppl_Gk | 29.01 | 4.31 | 2.60 | 1.92 | 1.77 | ↓ | ✓ |
 | TTR (corpus) | 0.112 | 0.077 | 0.064 | 0.058 | 0.056 | ↓ | ✓ |
 | Zipf alpha | 1.034 | 1.171 | 1.250 | 1.291 | — | ↑ | ✓ |
-| KL divergence | 5.057 | 5.150 | 5.331 | 5.383 | — | ↑ | ✓ |
 | Entropy (1gram) | 10.54 | 10.45 | 10.27 | 10.22 | — | ↓ | ✓ |
 | Cosine distance | 0.966 | 0.969 | 0.965 | 0.965 | 0.962 | ↓ | ✓ |
 | Tail mass (G0-rel) | 0.020 | 0.056 | 0.056 | 0.056 | 0.054 | ↑ | ✗ |
 | Semantic coverage | 0.000 | 0.000 | 0.000 | 0.000 | 0.645 | — | ✗ |
 
-**Per-document distributions (Mann-Whitney, G0 vs Gk, Bonferroni p < 0.0011, 9 tests):**
+**Per-document distributions (Mann-Whitney, G0 vs Gk, Bonferroni p < 0.0017, 6 tests):**
 
 ![Figure 1: ppl_Gk distributions across collapse generations](plots/figures/fig1_ppl_gk_distributions.png)
 
 | Signal | G0 mean | G3 mean | effect_r | p |
 |---|---|---|---|---|
-| ppl_Gk | 29.01 | 1.92 | 0.865 | <0.001 |
+| ppl_Gk | 29.01 | 1.92 | 0.852 | <0.001 |
 | TTR (per-doc) | 0.689 | 0.352 | 0.688 | <0.001 |
-| KL (per-doc) | 10.77 | 11.31 | 0.307 | <0.001 |
 
-Mann-Whitney U=0, p<0.001, effect_r=0.865 for G0 vs G1, G2, G3 on ppl_Gk. Zero overlap between G0 and all collapsed generations.
+For ppl_Gk, effect_r is 0.747 (G1), 0.825 (G2) and 0.852 (G3). The distributions overlap a little: about 10% of G0 texts score below the highest G3 text.
 
 ### Phase 3: Signal Detection Across Collapse Generations (R=0.5, DistilGPT-2)
 
 | Signal | G0 | G1 | G2 | G3 | G4 | effect_r | p |
 |---|---|---|---|---|---|---|---|
-| ppl_Gk | 29.01 | 4.31 | 2.60 | 1.92 | 1.77† | 0.865 | <0.001 |
+| ppl_Gk | 29.01 | 4.31 | 2.60 | 1.92 | 1.77 | 0.852 | <0.001 |
 | TTR (per-doc) | 0.689 | 0.481 | 0.395 | 0.352 | — | 0.688 | <0.001 |
-| KL div (per-doc) | 10.77 | 10.66 | 11.07 | 11.31 | — | 0.307 | <0.001 |
 | Zipf alpha | 1.034 | 1.171 | 1.250 | 1.291 | — | —† | — |
 | Entropy (1gram) | 10.54 | 10.45 | 10.27 | 10.22 | — | —† | — |
 
-† No per-sample distribution available; point estimate only. G4 measured for ppl_Gk only.
+† No per-sample distribution available; point estimate only. effect_r and p compare G0 with G3.
 
 ### Phase 3: R=0.5 vs R=0.25 Decomposition- The Ratio Confound
 
@@ -160,7 +153,7 @@ Mann-Whitney U=0, p<0.001, effect_r=0.865 for G0 vs G1, G2, G3 on ppl_Gk. Zero o
 | G2 | 2.60 | 3.23 | 6.73 | 9.72 |
 | G3 | 1.92 | 2.65 | 5.27 | 9.29 |
 
-ppl_Gk (collapse self-confidence) correctly shows R=0.5 collapses more than R=0.25 at every generation (Mann-Whitney p<0.001, effect_r=0.396). The PPL inversion ratio (ppl_G0/ppl_Gk) does not preserve this ordering, even with a domain-matched reference model, the ratio still inverts (see `analyze_wiki_ref.py`). This is because as collapse deepens, generated text becomes predictable to all models, including the reference, causing ppl_G0 to fall alongside ppl_Gk. **Use ppl_Gk directly, not the ratio, for cross-condition comparisons.**
+ppl_Gk (collapse self-confidence) correctly shows R=0.5 collapses more than R=0.25 at every generation (Mann-Whitney effect_r=0.110, 0.240 and 0.396 for G1, G2 and G3; p=0.03 for G1, p<0.001 for G2 and G3). The PPL inversion ratio (ppl_G0/ppl_Gk) does not preserve this ordering, even with a domain-matched reference model, the ratio still inverts (see `analyze_wiki_ref.py`). This is because as collapse deepens, generated text becomes predictable to all models, including the reference, causing ppl_G0 to fall alongside ppl_Gk. **Use ppl_Gk directly, not the ratio, for cross-condition comparisons.**
 
 ### Scale Generalization: LLaMA-3.2-1B
 
@@ -173,7 +166,7 @@ ppl_Gk (collapse self-confidence) correctly shows R=0.5 collapses more than R=0.
 | G2 | 2.60 (−91.0%) | 3.88 (−31.4%) |
 | G3 | 1.92 (−93.4%) | 3.65 (−35.6%) |
 
-ppl_Gk decreases monotonically at both scales (direction confirmed). Collapse magnitude is substantially attenuated at 1B scale (35.6% vs 93.4% total drop) and distribution overlap is greater (effect_r=0.558 at LLaMA-1B G0-vs-G3 vs 0.865 at DistilGPT-2). LLaMA was fine-tuned for 1,000 steps per generation vs DistilGPT-2's 3,000, this training-budget difference confounds the scale comparison and is not yet resolved. Treat this as directional evidence, not confirmed scale generalization.
+ppl_Gk decreases monotonically at both scales (direction confirmed). Collapse magnitude is substantially attenuated at 1B scale (35.6% vs 93.4% total drop) and distribution overlap is greater (effect_r=0.558 at LLaMA-1B G0-vs-G3 vs 0.852 at DistilGPT-2). LLaMA was fine-tuned for 1,000 steps per generation vs DistilGPT-2's 3,000, this training-budget difference confounds the scale comparison and is not yet resolved. Treat this as directional evidence, not confirmed scale generalization.
 
 ### Domain Reinforcement Ablation
 
@@ -189,18 +182,22 @@ A held-out control, fine-tuning DistilGPT-2 on human-only Wikipedia text for an 
 
 ### Phase 5: Contamination Index Pilot
 
-![Figure 4: Ground truth calibration curve](plots/figures/fig4_calibration_curve.png)
+The index places a dataset between clean generated text (0, G0) and collapsed text
+(1, G3 at R=0.5). It is not a share of synthetic documents.
 
-**Ground truth calibration** (synthetic/human mixtures at known fractions): Spearman ρ=1.000, p<0.001. Monotonic but non-linear, the index is largely insensitive below 50% synthetic content and rises sharply between 50–100%.
+The first scores are [withdrawn](phase5_index/withdrawn/README.md). The replacement
+measures the anchors, the calibration mixtures and the datasets with the same code,
+sample size and units, and takes its human text from outside the baseline corpus.
 
-| Dataset | Composite | Ground truth |
-|---|---|---|
-| Wikipedia holdout (20%) | 0.026 | Known human, negative control ✓ |
-| TinyStories | 0.792 | 100% GPT-4 synthetic, validation ✓ |
-| C4 validation | 0.023 | Human web (floors at zero, see limitations) |
-| Pile-CC | 0.016 | Human web (floors at zero, see limitations) |
+What can already be checked without a GPU is the corrected KL divergence of the
+calibration mixtures from the Wikipedia baseline, on 75,000 tokens each:
 
-All four scores now use the same canonical weighted formula (unified 2026; TinyStories was previously reported as 0.667 under a different, non-comparable formula).
+| Synthetic share | 0% | 25% | 50% | 75% | 100% |
+|---|---|---|---|---|---|
+| KL divergence (bits) | 0.74 | 0.84 | 0.97 | 1.20 | 1.46 |
+
+The human part of these mixtures comes from the baseline corpus itself, so the value
+at 0% is lower than it would be for unseen human text.
 
 ---
 
@@ -232,13 +229,24 @@ python phase4_analysis/early_warning.py \
   --output-dir phase4_analysis/results_v2
 ```
 
-### Score a dataset (Phase 5)
+### Run the tests
 
 ```bash
-# Negative control (requires local corpus)
-python phase5_index/run_dataset.py --dataset wikipedia_holdout
+python -m pytest
+```
 
-# Public datasets (downloads via HuggingFace)
+### Score a dataset (Phase 5)
+
+Import `phase5_index/rescore_on_kaggle.ipynb` into Kaggle and follow its first cell, or
+run the steps yourself. They need the baseline corpus, the reference pack and the G0 and
+G3 outputs of Phase 2.
+
+```bash
+python phase5_index/holdout.py
+python phase5_index/measure_anchors.py
+python create_mixtures.py && python score_mixtures.py
+python phase5_index/run_dataset.py --dataset wikipedia_holdout   # negative control
+python phase5_index/run_dataset.py --dataset tinystories         # known synthetic
 python phase5_index/run_dataset.py --dataset c4
 python phase5_index/run_dataset.py --dataset pile_cc
 ```
@@ -302,12 +310,8 @@ unless ppl_G0 and ppl_Gk are reported separately. The ratio is valid within a si
 condition (comparing k=0,1,2,3 at fixed R) but not across conditions.
 
 **Calibration scope:** The composite contamination index is calibrated against
-DistilGPT-2 output space. Diverse human web corpora (C4, Pile-CC) have higher
-TTR than the clean generation anchor (G0 TTR=0.112) and floor at zero on the
-lexical component. The framework detects heavily collapsed text reliably; it does
-not distinguish between diverse human text and diverse GPT-class synthetic text.
-Web-domain recalibration (using C4 as baseline) is required for non-trivial scores
-on web corpora.
+DistilGPT-2 output. Diverse human web text can floor at zero on the lexical signals,
+which means "more diverse than G0", not "human".
 
 **Tail mass:** The tail mass signal requires a domain-matched density reference.
 Using the Wikipedia KDE as reference for a WebText-trained model causes the signal
@@ -328,19 +332,17 @@ are limited to the conditions tested.
 
 **What this study demonstrates:**
 - ppl_Gk, the generating model's own perplexity on its outputs, decreases
-  monotonically across k=0 to k=4, with zero distribution overlap between G0
-  and any collapsed generation (Mann-Whitney U=0, p<0.001, effect_r=0.865)
-- Lexical signals (TTR, Zipf, KL, entropy) show clean monotonic collapse,
-  confirmed at the per-document level with large effect sizes
+  monotonically across k=0 to k=4, and separates G0 from every collapsed
+  generation (p<0.001, effect_r 0.747 to 0.852)
+- Lexical signals (TTR, Zipf, entropy) show clean monotonic collapse. TTR is
+  confirmed at the per-document level with a large effect size
 - Dose-response confirmed: R=0.5 produces lower ppl_Gk than R=0.25 at every
-  generation (p<0.001, effect_r=0.396)
-- TinyStories validation: framework correctly identifies heavily collapsed text
-- Negative control: framework correctly scores human text near zero (0.026)
+  generation (effect_r=0.396 at G3)
 
 **What this study does not demonstrate:**
 - Generalizability beyond DistilGPT-2 scale
 - Detection of diverse GPT-class synthetic text in web corpora
-- Validity of the contamination index for datasets outside the calibrated range
+- Validity of the contamination index: its first scores are withdrawn
 
 ---
 
@@ -361,4 +363,4 @@ are limited to the conditions tested.
 ## License
 
 Code: MIT, see [LICENSE](LICENSE). Measurement artifacts (reference_pack.pkl, results JSON): CC BY 4.0, not covered by that file.
-Wikipedia corpus used under CC BY-SA 3.0 (Wikimedia Foundation).
+Wikipedia corpus used under CC BY-SA 3.0 (Wikimedia Foundation). The C4 sample in `phase5_index/c4_calibration/` is third-party web text (C4 is distributed under ODC-BY); neither licence above covers it.
