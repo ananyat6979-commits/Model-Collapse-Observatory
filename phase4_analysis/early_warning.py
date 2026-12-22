@@ -254,7 +254,7 @@ def run_analysis(measurements_path: Path, output_dir: Path):
     print("=" * 65)
     print()
     place = [sig for _, _, sig, _ in ranked].index("ppl_inversion_ratio") + 1
-    print(f"1. PPL INVERSION — number {place} of {len(ranked)} in detection order")
+    print(f"1. PPL INVERSION: number {place} of {len(ranked)} in detection order")
     ppl_data = analysis["ppl_inversion_ratio"]
     print(f"   Series: {ppl_data['series']}")
     print(f"   Total effect: {ppl_data['total_effect_pct']:+.1f}%")

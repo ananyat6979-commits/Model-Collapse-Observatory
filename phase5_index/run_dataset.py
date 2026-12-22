@@ -344,7 +344,7 @@ def load_encoder(pack):
 
 def run(dataset_name: str):
     print("=" * 60)
-    print(f"MCO Phase 5 — {dataset_name}")
+    print(f"MCO Phase 5: {dataset_name}")
     print("=" * 60)
 
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
