@@ -1,350 +1,76 @@
-# Model Collapse Observatory (MCO)
+# Model Collapse Observatory
 
-A measurement framework for detecting distributional collapse in language models
-trained on synthetic data. Implements a four-layer signal hierarchy and introduces
-the **perplexity inversion ratio** as the primary collapse detection signal.
+When a language model is trained on text that a model wrote, its output is expected to narrow. I fine-tuned DistilGPT-2 on Wikipedia mixed with its own output for several generations and measured what changed.
 
----
+The clearest signal was perplexity: how predictable the model finds the text it has just written. It fell steeply in the first generation. A control run then showed that most of that fall comes from training on Wikipedia at all.
 
-## Key Findings
+[Full results](docs/RESULTS.md) · [Experiment log](references/experiment_log.md) · [Scope](SCOPE.md) · [Withdrawn scores](phase5_index/withdrawn/README.md)
 
-**ppl_Gk, the generating model's own perplexity on its outputs, is the primary
-collapse signal.** It decreases monotonically with both generation number and
-contamination ratio. A G0 text has a higher ppl_Gk than a collapsed text in 93.2%
-of pairs for G1, 97.7% for G2 and 99.3% for G3 (Mann-Whitney, p<0.001,
-effect_r=0.747, 0.825 and 0.852, 200 texts per generation).
+## The control run
 
-```
-Generation k:    0      1      2      3      4
-ppl_Gk:        29.01  4.31   2.60   1.92   1.77
-              ────── ────── ────── ────── ──────
-              clean  ← collapse proceeds →  plateau
-```
-The PPL inversion ratio (ppl_ref / ppl_Gk) detects collapse within a fixed
-contamination condition but does not correctly order across conditions: as
-collapse deepens, text becomes predictable to all models including the reference,
-causing ppl_ref to decrease alongside ppl_Gk. Use ppl_Gk directly.
+Each dot is one text the model wrote, 200 per row. The magenta row is the control. It had the same training budget as the row below it and saw no model output.
 
-**Lexical collapse is statistically significant at the per-document level:**
-- TTR: G0=0.689 → G3=0.352, effect_r=0.688, p<0.001
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/figures/perplexity-small-dark.svg">
+  <source media="(max-width: 600px)" srcset="docs/figures/perplexity-small-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/perplexity-dark.svg">
+  <img src="docs/figures/perplexity-light.svg" alt="Perplexity of 200 samples per condition. Median 14.2 before fine-tuning, 5.3 after Wikipedia alone, 4.2 after Wikipedia mixed with the model's own output." width="100%">
+</picture>
 
-All six Mann-Whitney tests across two signals × three generation comparisons
-pass Bonferroni correction (threshold p < 0.0017). Run `python full_statistical_tests.py`.
+Wikipedia alone accounts for 89% of the fall between the medians, or 95% if you use the means. The means are higher because a few texts from the untrained model score above 100. The remaining gap between the lower two rows is small and unlikely to be chance across these samples (Mann-Whitney p < 0.001, effect size 0.22).
 
-**Withdrawn in December 2026:** all KL divergence values and all contamination index
-scores, because the code that produced them was wrong. The code is corrected and
-tested, and the scores have to be measured again. See
-[what was wrong](phase5_index/withdrawn/README.md).
+## A quarter or half model output
 
----
+I repeated the experiment with less synthetic text. Both runs had the same number of training steps, so the difference between the columns is not explained by the amount of fine-tuning. The number under each row is its median.
 
-## What This Is
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/figures/ratio-small-dark.svg">
+  <source media="(max-width: 600px)" srcset="docs/figures/ratio-small-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/ratio-dark.svg">
+  <img src="docs/figures/ratio-light.svg" alt="Median perplexity by generation. With a quarter of the training text written by the model: 4.7, 2.9, 2.3. With half: 4.2, 2.3, 1.8." width="100%">
+</picture>
 
-MCO is a controlled pilot study, not a general-purpose contamination detector.
-All results are scoped to:
+With half the training text synthetic, perplexity was lower at every generation. The effect size grows from 0.11 in the first generation to 0.40 in the third.
 
-- **Model:** DistilGPT-2 (82M), pretrained on WebText
-- **Corpus:** English Wikipedia, 5,000 documents, ~600k tokens
-- **Contamination:** Fixed ratio R=0.5 and R=0.25, k=4 generations
-- **Language:** English only
+The fall from one generation to the next is harder to read. Each generation continues training from the one before, so the third has had three times as many steps as the first, and I only have a Wikipedia-only control for the first.
 
----
+## Other measurements
 
-## Project Structure
+- **Vocabulary.** The share of distinct words per document fell from 0.689 to 0.352 by the third generation (effect size 0.69).
+- **A larger model.** LLaMA-3.2-1B moved the same way but much less, from a median of 5.4 to 3.4. It was trained for 1,000 steps per generation and DistilGPT-2 for 3,000, so the two sizes are not directly comparable.
+- **Perplexity ratio.** Dividing the original model's perplexity by the trained model's was my first choice of signal. It ranks the 25% run as more collapsed than the 50% run, so I stopped using it to compare runs.
+- **Semantic coverage and tail mass.** Neither gave a usable signal at this scale.
 
-```
-MCO/
-├── phase1_baseline/           # Human corpus + baseline measurements
-│   ├── corpus/
-│   │   ├── documents.jsonl    # 5,000 Wikipedia documents
-│   │   └── manifest.json      # corpus hash, preprocessing record
-│   ├── measurements/          # lexical, semantic, KDE, PCA, PPL baselines
-│   ├── reference_pack.pkl     # single artifact containing all Phase 1 outputs
-│   └── run.py                 # reproducible baseline run (seed 42)
-│
-├── phase2_simulation/
-│   ├── collapse_manifest.json # generation metadata + training losses
-│   └── README.md              # Kaggle artifact locations
-│
-├── phase3_measurements/
-│   ├── layers/
-│   │   ├── lexical.py         # TTR, entropy, KL divergence, Zipf
-│   │   ├── semantic.py        # cosine distance, NN coverage
-│   │   ├── tail_mass.py       # KDE tail fraction
-│   │   └── perplexity_inversion.py  # primary signal
-│   ├── results/
-│   │   ├── all_measurements_merged.json   # canonical R=0.5 results (G0-G4)
-│   │   ├── all_measurements_r025.json     # R=0.25 condition
-│   │   └── all_measurements_v2.json       # per-sample distributions
-│   └── kaggle_measurement_notebook.py
-│
-├── phase4_analysis/
-│   ├── early_warning.py       # signal detection order analysis
-│   ├── warning_card.md        # one-page practitioner summary
-│   └── results_v2/
-│       └── signal_detection.json
-│
-├── phase5_index/
-│   ├── holdout.py             # human text outside the baseline corpus
-│   ├── measure_anchors.py     # the 0 and 1 of the index, and the weights
-│   ├── run_dataset.py         # multi-dataset scoring
-│   ├── rescore_on_kaggle.ipynb
-│   ├── INDEX_SCHEMA.md        # public schema + methodology
-│   └── withdrawn/             # earlier scores and why they are withdrawn
-│
-├── references/
-│   ├── experiment_log.md      # hypothesis-first record for all experiments
-│   └── RUNBOOK.md
-│
-├── compare_r05_r025.py        # R=0.5 vs R=0.25 comparison
-├── decompose_ppl.py           # ppl_G0 / ppl_Gk decomposition analysis
-├── config.yaml                # locked experiment parameters
-├── SCOPE.md                   # what this project claims and does not claim
-└── requirements.txt
-```
+## Withdrawn
 
----
+In December 2026 I withdrew every KL divergence value and every contamination index score, because the code that produced them was wrong. The [withdrawal note](phase5_index/withdrawn/README.md) lists each error. The code is corrected and tested, and the scores have to be measured again on a GPU.
 
-## Results Summary
+## Limits
 
-### Phase 3: Signal Detection (R=0.5, k=0→4)
+- One training run per condition. The tests above compare texts within those runs and say nothing about how much a second run would differ.
+- English Wikipedia only, 5,000 documents, mostly an 82M model.
+- DistilGPT-2 was pretrained on web text, so moving to Wikipedia is itself a change of domain.
+- None of this detects synthetic text in a real web dataset.
 
-**Corpus-level measurements:**
-
-| Signal | G0 | G1 | G2 | G3 | G4 | Direction | Monotonic |
-|---|---|---|---|---|---|---|---|
-| ppl_Gk | 29.01 | 4.31 | 2.60 | 1.92 | 1.77 | ↓ | ✓ |
-| TTR (corpus) | 0.112 | 0.077 | 0.064 | 0.058 | 0.056 | ↓ | ✓ |
-| Zipf alpha | 1.034 | 1.171 | 1.250 | 1.291 | — | ↑ | ✓ |
-| Entropy (1gram) | 10.54 | 10.45 | 10.27 | 10.22 | — | ↓ | ✓ |
-| Cosine distance | 0.966 | 0.969 | 0.965 | 0.965 | 0.962 | ↓ | ✓ |
-| Tail mass (G0-rel) | 0.020 | 0.056 | 0.056 | 0.056 | 0.054 | ↑ | ✗ |
-| Semantic coverage | 0.000 | 0.000 | 0.000 | 0.000 | 0.645 | — | ✗ |
-
-**Per-document distributions (Mann-Whitney, G0 vs Gk, Bonferroni p < 0.0017, 6 tests):**
-
-![Figure 1: ppl_Gk distributions across collapse generations](plots/figures/fig1_ppl_gk_distributions.png)
-
-| Signal | G0 mean | G3 mean | effect_r | p |
-|---|---|---|---|---|
-| ppl_Gk | 29.01 | 1.92 | 0.852 | <0.001 |
-| TTR (per-doc) | 0.689 | 0.352 | 0.688 | <0.001 |
-
-For ppl_Gk, effect_r is 0.747 (G1), 0.825 (G2) and 0.852 (G3). The distributions overlap a little: about 10% of G0 texts score below the highest G3 text.
-
-### Phase 3: Signal Detection Across Collapse Generations (R=0.5, DistilGPT-2)
-
-| Signal | G0 | G1 | G2 | G3 | G4 | effect_r | p |
-|---|---|---|---|---|---|---|---|
-| ppl_Gk | 29.01 | 4.31 | 2.60 | 1.92 | 1.77 | 0.852 | <0.001 |
-| TTR (per-doc) | 0.689 | 0.481 | 0.395 | 0.352 | — | 0.688 | <0.001 |
-| Zipf alpha | 1.034 | 1.171 | 1.250 | 1.291 | — | —† | — |
-| Entropy (1gram) | 10.54 | 10.45 | 10.27 | 10.22 | — | —† | — |
-
-† No per-sample distribution available; point estimate only. effect_r and p compare G0 with G3.
-
-### Phase 3: R=0.5 vs R=0.25 Decomposition- The Ratio Confound
-
-![Figure 2: The ratio confound, ppl_Gk correctly orders contamination severity; the ratio does not](plots/figures/fig2_ratio_confound.png)
-
-| Gen | ppl_Gk (R=0.5) | ppl_Gk (R=0.25) | ppl_G0 (R=0.5) | ppl_G0 (R=0.25) |
-|---|---|---|---|---|
-| G1 | 4.31 | 4.89 | 8.22 | 10.51 |
-| G2 | 2.60 | 3.23 | 6.73 | 9.72 |
-| G3 | 1.92 | 2.65 | 5.27 | 9.29 |
-
-ppl_Gk (collapse self-confidence) correctly shows R=0.5 collapses more than R=0.25 at every generation (Mann-Whitney effect_r=0.110, 0.240 and 0.396 for G1, G2 and G3; p=0.03 for G1, p<0.001 for G2 and G3). The PPL inversion ratio (ppl_G0/ppl_Gk) does not preserve this ordering, even with a domain-matched reference model, the ratio still inverts (see `analyze_wiki_ref.py`). This is because as collapse deepens, generated text becomes predictable to all models, including the reference, causing ppl_G0 to fall alongside ppl_Gk. **Use ppl_Gk directly, not the ratio, for cross-condition comparisons.**
-
-### Scale Generalization: LLaMA-3.2-1B
-
-![Figure 3: ppl_Gk collapse across model scales](plots/figures/fig3_scale_comparison.png)
-
-| Gen | ppl_Gk (DistilGPT-2, 82M) | ppl_Gk (LLaMA-3.2-1B) |
-|---|---|---|
-| G0 | 29.01 | 5.66 |
-| G1 | 4.31 (−85.1%) | 4.57 (−19.3%) |
-| G2 | 2.60 (−91.0%) | 3.88 (−31.4%) |
-| G3 | 1.92 (−93.4%) | 3.65 (−35.6%) |
-
-ppl_Gk decreases monotonically at both scales (direction confirmed). Collapse magnitude is substantially attenuated at 1B scale (35.6% vs 93.4% total drop) and distribution overlap is greater (effect_r=0.558 at LLaMA-1B G0-vs-G3 vs 0.852 at DistilGPT-2). LLaMA was fine-tuned for 1,000 steps per generation vs DistilGPT-2's 3,000, this training-budget difference confounds the scale comparison and is not yet resolved. Treat this as directional evidence, not confirmed scale generalization.
-
-### Domain Reinforcement Ablation
-
-![Figure 5: Domain reinforcement ablation isolating contamination-specific collapse from domain adaptation](plots/figures/fig5_domain_ablation.png)
-
-| Condition | ppl_Gk | Interpretation |
-|---|---|---|
-| G0 (no fine-tuning) | 29.01 | Baseline |
-| G_human (fine-tuned, no synthetic data) | 5.49 | Domain adaptation only |
-| G1 (fine-tuned, R=0.5 synthetic) | 4.31 | Domain adaptation + contamination |
-
-A held-out control, fine-tuning DistilGPT-2 on human-only Wikipedia text for an identical training budget to G1, with zero synthetic data, shows that **~95% of the raw G0-to-G1 ppl_Gk drop is explained by domain adaptation, not synthetic contamination.** The residual contamination-specific effect (G_human vs G1) is small but statistically significant: Mann-Whitney p<0.001, effect_r=0.224. This is a required control for any collapse study using a corpus the base model partially knows from pretraining.
-
-### Phase 5: Contamination Index Pilot
-
-The index places a dataset between clean generated text (0, G0) and collapsed text
-(1, G3 at R=0.5). It is not a share of synthetic documents.
-
-The first scores are [withdrawn](phase5_index/withdrawn/README.md). The replacement
-measures the anchors, the calibration mixtures and the datasets with the same code,
-sample size and units, and takes its human text from outside the baseline corpus.
-
-What can already be checked without a GPU is the corrected KL divergence of the
-calibration mixtures from the Wikipedia baseline, on 75,000 tokens each:
-
-| Synthetic share | 0% | 25% | 50% | 75% | 100% |
-|---|---|---|---|---|---|
-| KL divergence (bits) | 0.74 | 0.84 | 0.97 | 1.20 | 1.46 |
-
-The human part of these mixtures comes from the baseline corpus itself, so the value
-at 0% is lower than it would be for unseen human text.
-
----
-
-## Reproduce
-
-### Setup
+## Run it
 
 ```bash
 git clone https://github.com/ananyat6979-commits/Model-Collapse-Observatory
 cd Model-Collapse-Observatory
 pip install -r requirements.txt
-```
-
-### Run measurement self-tests
-
-```bash
-python phase3_measurements/layers/lexical.py
-python phase3_measurements/layers/semantic.py
-python phase3_measurements/layers/tail_mass.py
-python phase3_measurements/layers/perplexity_inversion.py
-# All four should print PASSED
-```
-
-### Run Phase 4 signal analysis
-
-```bash
-python phase4_analysis/early_warning.py \
-  --measurements phase3_measurements/results/all_measurements_merged.json \
-  --output-dir phase4_analysis/results_v2
-```
-
-### Run the tests
-
-```bash
 python -m pytest
+python full_statistical_tests.py
 ```
 
-### Score a dataset (Phase 5)
+The last command recomputes the tests from the saved samples and needs no GPU. Training again takes about 40 GPU hours on Kaggle. [Every step](docs/REPRODUCE.md)
 
-Import `phase5_index/rescore_on_kaggle.ipynb` into Kaggle and follow its first cell, or
-run the steps yourself. They need the baseline corpus, the reference pack and the G0 and
-G3 outputs of Phase 2.
-
-```bash
-python phase5_index/holdout.py
-python phase5_index/measure_anchors.py
-python create_mixtures.py && python score_mixtures.py
-python phase5_index/run_dataset.py --dataset wikipedia_holdout   # negative control
-python phase5_index/run_dataset.py --dataset tinystories         # known synthetic
-python phase5_index/run_dataset.py --dataset c4
-python phase5_index/run_dataset.py --dataset pile_cc
-```
-
-### Reproduce R=0.5 vs R=0.25 comparison
-
-```bash
-python compare_r05_r025.py   # PPL ratio comparison
-python decompose_ppl.py      # ppl_G0 / ppl_Gk decomposition
-```
-
-### Reproduce Phase 2 (Kaggle, ~40h GPU)
-
-Phase 2 generation artifacts (checkpoints, synthetic outputs) are stored on
-Kaggle Dataset `ananyatiwari0212/mco-phase2-artifacts`. The collapse manifest
-is committed at `phase2_simulation/collapse_manifest.json`.
-
-To re-run: use `phase3_measurements/kaggle_measurement_notebook.py` on Kaggle
-with GPU T4 x2, Internet ON, dataset mounted.
-
----
-
-### Scale Generalization (LLaMA-3.2-1B)
-
-| Gen | ppl_Gk (82M) | ppl_Gk (1B) | Pattern |
-|---|---|---|---|
-| G0 | 29.01 | 5.663 | baseline |
-| G1 | 4.31 | 4.571 | collapse begins |
-| G2 | 2.60 | 3.879 | deepens |
-| G3 | 1.92 | 3.646 | plateau |
-
-ppl_Gk decreases monotonically at both scales. The collapse signal
-is not an artifact of DistilGPT-2's small size.
-
----
-
-## Reference Pack
-
-All Phase 1 baseline artifacts are bundled into a single portable file:
-
-```
-phase1_baseline/reference_pack.pkl
-SHA-256: d7e2d6c611aa7b9a47f628a328c0729488229515470bf209aec31404fe4905f1
-```
-
-Contains: PCA transform (20 components), KDE bandwidth, tail threshold (7.4914,
-frozen), baseline embeddings, encoder ID, corpus statistics.
-
-Verified idempotent: `python phase1_baseline/run.py --seed 42` produces identical
-SHA-256 on two consecutive runs.
-
----
-
-## Known Limitations
-
-**Scale:** DistilGPT-2 (82M). Results may not generalize to larger models.
-
-**Domain gap:** G0 (WebText) and training corpus (Wikipedia) are different domains.
-The PPL inversion ratio is confounded when measuring across contamination conditions
-unless ppl_G0 and ppl_Gk are reported separately. The ratio is valid within a single
-condition (comparing k=0,1,2,3 at fixed R) but not across conditions.
-
-**Calibration scope:** The composite contamination index is calibrated against
-DistilGPT-2 output. Diverse human web text can floor at zero on the lexical signals,
-which means "more diverse than G0", not "human".
-
-**Tail mass:** The tail mass signal requires a domain-matched density reference.
-Using the Wikipedia KDE as reference for a WebText-trained model causes the signal
-to move in the wrong direction. The G0-relative KDE fix (5th percentile of G0
-log-likelihood as threshold) partially addresses this but does not resolve the
-underlying domain mismatch.
-
-**Semantic coverage:** The GMM-based coverage metric returns zero at 5k document
-scale. Replaced with nearest-neighbor coverage, which produces non-trivial values
-but shows insufficient signal strength at k=3, R=0.5.
-
-**Single language, single domain, three generations.** Generalizability claims
-are limited to the conditions tested.
-
----
-
-## Honest Project Assessment
-
-**What this study demonstrates:**
-- ppl_Gk, the generating model's own perplexity on its outputs, decreases
-  monotonically across k=0 to k=4, and separates G0 from every collapsed
-  generation (p<0.001, effect_r 0.747 to 0.852)
-- Lexical signals (TTR, Zipf, entropy) show clean monotonic collapse. TTR is
-  confirmed at the per-document level with a large effect size
-- Dose-response confirmed: R=0.5 produces lower ppl_Gk than R=0.25 at every
-  generation (effect_r=0.396 at G3)
-
-**What this study does not demonstrate:**
-- Generalizability beyond DistilGPT-2 scale
-- Detection of diverse GPT-class synthetic text in web corpora
-- Validity of the contamination index: its first scores are withdrawn
-
----
+| Path | What it holds |
+| --- | --- |
+| [`phase1_baseline`](phase1_baseline) | Wikipedia sample and its baseline measurements |
+| [`phase2_simulation`](phase2_simulation) | Training record for each generation. The checkpoints are on Kaggle |
+| [`phase3_measurements`](phase3_measurements) | Measurement code and per-sample results |
+| [`phase4_analysis`](phase4_analysis) | Which signal moves first |
+| [`phase5_index`](phase5_index) | Contamination index, to be measured again |
 
 ## Citation
 
@@ -357,8 +83,6 @@ are limited to the conditions tested.
   url     = {https://github.com/ananyat6979-commits/Model-Collapse-Observatory}
 }
 ```
-
----
 
 ## License
 
