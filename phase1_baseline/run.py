@@ -263,7 +263,9 @@ def stage_lexical(output_dir: Path, corpus_hash: str, skip_existing: bool) -> No
 
 def stage_semantic(output_dir: Path, corpus_hash: str, seed: int,
                    skip_existing: bool) -> None:
-    if skip_existing and (output_dir / "measurements" / "semantic_baseline.json").exists():
+    # The repository holds the JSON but not the two binary files that later stages read.
+    outputs = ("semantic_baseline.json", "pca_transform.pkl", "semantic_embeddings_pca.npy")
+    if skip_existing and all((output_dir / "measurements" / name).exists() for name in outputs):
         print("  [SKIP] Semantic baseline exists")
         return
     print("  Computing semantic baseline (~10 min on CPU)...")

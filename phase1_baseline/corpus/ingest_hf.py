@@ -117,10 +117,6 @@ def minhash_signature(shingles: set[str], permutations: int, seed: int) -> np.nd
     return sig
 
 
-def jaccard_estimate(sig1: np.ndarray, sig2: np.ndarray) -> float:
-    return float((sig1 == sig2).mean())
-
-
 # ── Tokenizer calibration (identical logic to ingest.py) ─────────────────────
 
 def calibrate_max_doc_length(
@@ -375,11 +371,13 @@ def build_corpus_hf(
     ]
 
     kept_indices: list[int] = []
-    kept_sigs:    list[np.ndarray] = []
+    kept_sigs = np.empty((len(signatures), MINHASH_PERMUTATIONS), dtype=np.int64)
+    # Compares with every kept signature at once: the share of equal hashes estimates the Jaccard similarity.
     for i, sig in enumerate(signatures):
-        if not any(jaccard_estimate(sig, ks) >= dedup_threshold for ks in kept_sigs):
+        kept = len(kept_indices)
+        if not ((kept_sigs[:kept] == sig).mean(axis=1) >= dedup_threshold).any():
+            kept_sigs[kept] = sig
             kept_indices.append(i)
-            kept_sigs.append(sig)
 
     n_before   = len(candidates)
     candidates = [candidates[i] for i in kept_indices]
@@ -439,7 +437,8 @@ def build_corpus_hf(
     # ── Stage 5: Write corpus files ────────────────────────────────────────────
     log.info("Stage 5: Writing corpus files...")
     corpus_file = output_dir / "documents.jsonl"
-    with open(corpus_file, "w", encoding="utf-8") as f:
+    # The recorded hash is of a file with Windows line endings, so every platform writes those.
+    with open(corpus_file, "w", encoding="utf-8", newline="\r\n") as f:
         for doc in candidates:
             f.write(json.dumps(doc, ensure_ascii=False) + "\n")
 
