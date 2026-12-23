@@ -1,0 +1,18 @@
+{
+  "mixtures": {
+    "documents": 1000,
+    "sha256": "84166251121f4cb93977107f83f47a954c9f93d0eef9f4e30bce5ef66d2d9d80"
+  },
+  "control": {
+    "documents": 1000,
+    "sha256": "8ea2b78459078e4a7a17d30acc87056781c03f6825fa1ff1f238b9056eea0445"
+  },
+  "anchors": {
+    "documents": 1000,
+    "sha256": "4e905eee347088ae7c7446ed1f161f2bb5c4d47f81e8d78d1ea8d131f9d2e666"
+  },
+  "detection": {
+    "documents": 4000,
+    "sha256": "b8c7cee3074a397c73e6a5134614141f39a663939fde889935ad22f555f9a394"
+  }
+}

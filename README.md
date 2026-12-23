@@ -34,6 +34,35 @@ With half the training text synthetic, perplexity was lower at every generation.
 
 The fall from one generation to the next is harder to read. Each generation continues training from the one before, so the third has had three times as many steps as the first, and I only have a Wikipedia-only control for the first.
 
+## How much collapsed text it takes
+
+The contamination index places a sample between two ends. Zero is Wikipedia articles that no other step used, and one is the third generation of the half-synthetic run. It combines the share of distinct words, the divergence from Wikipedia and the perplexity under the original model.
+
+I mixed other articles with third-generation text and scored 40 mixtures of 1,000 documents for each share. Each dot is one mixture. The line is the limit that 38 of the 40 mixtures without collapsed text stay under.
+
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/figures/detection-small-dark.svg">
+  <source media="(max-width: 600px)" srcset="docs/figures/detection-small-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/detection-dark.svg">
+  <img src="docs/figures/detection-light.svg" alt="Index of 40 mixtures per share of collapsed text. The limit was passed by 5 of 40 mixtures at 2%, 24 at 5%, and all 40 at 10%, 20% and 30%." width="100%">
+</picture>
+
+With 5% collapsed text, 24 of 40 mixtures passed the limit. With 10%, all of them did.
+
+This holds inside Wikipedia only. For other text the index follows the style as much as the author:
+
+| Text | Written by | Index |
+| --- | --- | ---: |
+| Wikipedia, more unseen articles | people | 0.02 |
+| The Pile, Common Crawl part | unknown | 0.13 |
+| C4, web pages | unknown | 0.16 |
+| Simple English Wikipedia | people | 0.18 |
+| DistilGPT-2 before any fine-tuning | a model | 0.30 |
+| Children's books from before 1919 | people | 0.35 |
+| TinyStories | GPT-3.5 and GPT-4 | 0.63 |
+
+Children's books score higher than the untouched model, so the index cannot tell who wrote a text of another kind. My first version put zero at the untouched model and did not move until more than half of a mixture was collapsed text. The [experiment log](references/experiment_log.md) has both versions.
+
 ## Other measurements
 
 - **Vocabulary.** The share of distinct words per document fell from 0.689 to 0.352 by the third generation (effect size 0.69).
@@ -43,7 +72,7 @@ The fall from one generation to the next is harder to read. Each generation cont
 
 ## Withdrawn
 
-In December 2026 I withdrew every KL divergence value and every contamination index score, because the code that produced them was wrong. The [withdrawal note](phase5_index/withdrawn/README.md) lists each error. The code is corrected and tested, and the scores have to be measured again on a GPU.
+In December 2026 I withdrew every KL divergence value and every contamination index score published until then, because the code that produced them was wrong. The [withdrawal note](phase5_index/withdrawn/README.md) lists each error. The scores above come from the corrected code.
 
 ## Limits
 
@@ -62,7 +91,7 @@ python -m pytest
 python full_statistical_tests.py
 ```
 
-The last command recomputes the tests from the saved samples and needs no GPU. Training again takes about 40 GPU hours on Kaggle. [Every step](docs/REPRODUCE.md)
+The last command recomputes the tests from the saved samples. Neither it nor the index needs a GPU. Training again takes about 40 GPU hours on Kaggle. [Every step](docs/REPRODUCE.md)
 
 | Path | What it holds |
 | --- | --- |
@@ -70,7 +99,7 @@ The last command recomputes the tests from the saved samples and needs no GPU. T
 | [`phase2_simulation`](phase2_simulation) | Training record for each generation. The checkpoints are on Kaggle |
 | [`phase3_measurements`](phase3_measurements) | Measurement code and per-sample results |
 | [`phase4_analysis`](phase4_analysis) | Which signal moves first |
-| [`phase5_index`](phase5_index) | Contamination index, to be measured again |
+| [`phase5_index`](phase5_index) | Contamination index and how much collapsed text it needs |
 
 ## Citation
 

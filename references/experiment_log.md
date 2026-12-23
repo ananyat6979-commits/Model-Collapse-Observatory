@@ -343,3 +343,69 @@ The measurement framework is validated for its stated scope.
 - "Zero distribution overlap" (U=0, effect_r=0.865) compared ppl_G0 / ppl_Gk with the value
   1, which that ratio has for every G0 text by definition. On ppl_Gk itself effect_r is
   0.747 (G1), 0.825 (G2) and 0.852 (G3).
+
+---
+
+## EXP-008: Contamination Index, Measured Again
+**Date:** 2026-12-23 | **Platform:** 4 CPU cores | **Code:** `phase5_index`, `score_mixtures.py`
+
+**Hypothesis:** the index rises with every step of the synthetic share.
+
+**First version, zero at the untouched model.** 0 was G0 text and 1 was G3 text. Semantic
+coverage was a fourth signal with a fixed weight of 0.300.
+
+| G3 text in the mixture | 0% | 25% | 50% | 75% | 100% |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| index | 0.064 | 0.066 | 0.066 | 0.260 | 0.877 |
+
+- NOT SUPPORTED. The index does not move until more than half of the mixture is G3 text.
+- Cause: G0 text is itself narrower than human text (distinct words 0.195 against 0.279, KL
+  1.23 against 1.05, perplexity ratio 1.58 against 0.89). A mixture stays on the human side
+  of that zero until half of it is collapsed, and every signal is cut off at 0.
+- The constant 0.06 is semantic coverage alone. It is 0.63 for human and 0.64 for G3 text.
+
+**Second version, zero at human text.** 0 is 1,000 unseen Wikipedia articles. Semantic
+coverage is still reported but no longer counts.
+
+| G3 text in the mixture | 0% | 25% | 50% | 75% | 100% |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| index | 0.006 | 0.095 | 0.245 | 0.455 | 0.986 |
+
+- SUPPORTED. Spearman 1.0, exact p = 0.017.
+
+**Detection limit.** The second version was chosen after seeing the first result, so it was
+tested on text that neither version had used: 4,000 other articles and 3,000 other G3
+texts, 40 mixtures of 1,000 documents for each share. A mixture counts as noticed when its
+index is higher than 95% of the mixtures without G3 text.
+
+| G3 text in the mixture | 0% | 2% | 5% | 10% | 15% | 20% | 30% | 50% | 75% | 100% |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| mean index | 0.019 | 0.024 | 0.034 | 0.058 | 0.075 | 0.100 | 0.148 | 0.266 | 0.477 | 0.987 |
+| noticed | 5% | 12% | 60% | 100% | 100% | 100% | 100% | 100% | 100% | 100% |
+
+The mixtures share documents with each other, so their spread is slightly too small. All G3
+text comes from one training run.
+
+**Other datasets.** The table is in `phase5_index/INDEX_SCHEMA.md`. Outside Wikipedia the
+index follows style and domain: children's books by people score 0.35, the untouched model
+0.30. Only the perplexity ratio puts the texts by people (0.72 to 1.12) on one side and the
+texts by models (1.58 to 8.12) on the other. That is six texts, too few to call it a detector.
+
+**The G0 text is a copy.** The original is not in the repository and its sampling settings
+were not recorded. `phase2_simulation/generate_g0.py` uses the original prompts, which the G3
+text shows, and the settings that came closest to the statistics saved for G0:
+
+| 5,000 documents | original | copy |
+| --- | ---: | ---: |
+| distinct words, all text | 0.1123 | 0.1103 |
+| unigram entropy | 10.543 | 10.540 |
+| trigram entropy | 17.108 | 17.105 |
+| distinct words per document, median | 0.686 | 0.679 |
+| perplexity of 200 documents, median | 14.2 | 13.0 |
+
+The second-closest settings (temperature 1.0, top_p 0.9) move the G0 values above to 0.199,
+1.25 and 1.65, which leaves the first three mixtures where they are. Since the second version,
+only the G0 row of the dataset table depends on this copy.
+
+**Changed on the way:** the lexical signals were meant to use 75,000 tokens. 1,000 G0 texts
+hold about 69,000, so every sample is now cut to 60,000.

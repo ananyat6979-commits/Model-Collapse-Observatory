@@ -58,7 +58,7 @@ def main():
         lex = measure_lexical(docs, pack)
         sem = measure_semantic(docs, pack, encoder)
         ppl = measure_ppl(docs, pack, device)
-        composite, scores, _ = compute_composite(lex, sem, ppl, anchors)
+        composite, scores, _ = compute_composite(lex, ppl, anchors)
 
         elapsed = round((time.time() - t) / 60, 1)
         print(f"  ttr={lex['ttr']:.4f}  kl={lex['kl_div_1gram']:.4f}  "

@@ -1,16 +1,15 @@
 """
 Measure the two ends of the contamination index.
 
-0 is the text of the untouched model (G0) and 1 is the text of the third generation
-trained at R=0.5 (G3). Both are measured with the functions, sample size and units
-that score a dataset. The weight of a signal is its per-document effect size, G0
-against G3 (rank-biserial style r = |z| / sqrt(n) of a Mann-Whitney test).
+0 is human text, unseen Wikipedia articles from phase5_index/holdout.py, and 1 is the
+text of the third generation trained at R=0.5 (G3). Both are measured with the
+functions, sample size and units that score a dataset. The weight of a signal is its
+per-document effect size, human against G3 (r = |z| / sqrt(n) of a Mann-Whitney test).
 
 Usage:
     python phase5_index/measure_anchors.py
 """
 
-import argparse
 import json
 import random
 import sys
@@ -21,16 +20,18 @@ from scipy import stats
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from phase3_measurements.layers.lexical import compute_kl_divergence
-from phase5_index.run_dataset import (ANCHORS_FILE, N_SAMPLES, SEED, load_encoder, load_pack,
+from phase5_index.run_dataset import (ANCHORS_FILE, G3_FILE, N_SAMPLES, SEED, load_encoder, load_pack,
                                       measure_lexical, measure_ppl, read_jsonl)
 
-PHASE2_DIR = Path("phase2_simulation")
+HUMAN_FILE = Path("phase5_index/holdout/anchors.jsonl")
 
 
 def split_generated(docs, n=N_SAMPLES, seed=SEED):
-    """Two sets without a shared document: one for the anchors, one for the mixtures."""
+    """Three sets without a shared document: for the anchors, for the mixtures, and the rest."""
     order = random.Random(seed).sample(range(len(docs)), 2 * n)
-    return [docs[i]["text"] for i in order[:n]], [docs[i]["text"] for i in order[n:]]
+    taken = set(order)
+    return ([docs[i]["text"] for i in order[:n]], [docs[i]["text"] for i in order[n:]],
+            [d["text"] for i, d in enumerate(docs) if i not in taken])
 
 
 def effect_r(a, b):
@@ -49,7 +50,7 @@ def per_document(docs, kl_dists):
 
 
 def anchors_from(lexical, ppl, per_doc):
-    """Each argument holds the G0 value and the G3 value."""
+    """Each argument holds the human value and the G3 value."""
     ends = {
         "lexical_ttr": [m["ttr"] for m in lexical],
         "lexical_kl": [m["kl_div_1gram"] for m in lexical],
@@ -60,20 +61,14 @@ def anchors_from(lexical, ppl, per_doc):
         "lexical_kl": effect_r(*(kl for _, kl in per_doc)),
         "ppl_predictability": effect_r(*(m["ppl_per_sample"] for m in ppl)),
     }
-    return {k: {"g0": g0, "g3": g3, "effect_r": effects[k]} for k, (g0, g3) in ends.items()}
+    return {k: {"human": human, "g3": g3, "effect_r": effects[k]} for k, (human, g3) in ends.items()}
 
 
 def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--phase2-dir", type=Path, default=PHASE2_DIR,
-                        help="folder that holds G0_outputs and G3_outputs")
-    args = parser.parse_args()
-
     pack = load_pack()
     _, device = load_encoder(pack)
     lexical, ppl, per_doc = [], [], []
-    for generation in ("G0", "G3"):
-        docs, _ = split_generated(read_jsonl(args.phase2_dir / f"{generation}_outputs" / "synthetic.jsonl"))
+    for docs in ([d["text"] for d in read_jsonl(HUMAN_FILE)], split_generated(read_jsonl(G3_FILE))[0]):
         lexical.append(measure_lexical(docs, pack))
         ppl.append(measure_ppl(docs, pack, device))
         per_doc.append(per_document(docs, pack["kl_distributions"]))

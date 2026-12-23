@@ -10,4 +10,6 @@ These scores were published until December 2026 and are kept for the record. Do 
 6. **The 95% interval** was a fixed 0.20 on each side, not a measurement.
 7. **The Pile entry** could come from a fallback dataset that was not filtered to Pile-CC.
 
-The code is corrected. `phase5_index/rescore_on_kaggle.ipynb` produces the replacement.
+The code is corrected, and the [new scores](../INDEX_SCHEMA.md#comparison-table-december-2026) replace these.
+
+`zero_at_untouched_model.json` is newer. It holds the first run of EXP-008 in the [experiment log](../../references/experiment_log.md), which used the corrected code and an index with another zero point.

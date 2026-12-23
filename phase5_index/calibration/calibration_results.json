@@ -1,0 +1,167 @@
+[
+  {
+    "true_synthetic_fraction": 0.0,
+    "true_synthetic_pct": 0,
+    "n_docs": 1000,
+    "composite_index": 0.0059,
+    "component_scores": {
+      "lexical_ttr": 0.0032,
+      "lexical_kl": 0.0444,
+      "ppl_predictability": 0.0
+    },
+    "raw": {
+      "lexical": {
+        "ttr": 0.2788,
+        "entropy_1gram": 11.26051,
+        "kl_div_1gram": 1.072224,
+        "baseline_entropy_1gram": 11.93064,
+        "entropy_rel_change": -0.056169
+      },
+      "semantic": {
+        "avg_pairwise_cosine_dist": 0.959163,
+        "semantic_coverage": 0.625,
+        "baseline_avg_cosine_dist": 0.962185
+      },
+      "ppl": {
+        "mean_ppl_under_g0": 50.9655,
+        "std_ppl_under_g0": 26.8125,
+        "baseline_mean_ppl": 44.4445,
+        "ppl_ratio_vs_baseline": 0.872051,
+        "n_samples": 200
+      }
+    },
+    "elapsed_minutes": 1.5
+  },
+  {
+    "true_synthetic_fraction": 0.25,
+    "true_synthetic_pct": 25,
+    "n_docs": 1000,
+    "composite_index": 0.0946,
+    "component_scores": {
+      "lexical_ttr": 0.139,
+      "lexical_kl": 0.2157,
+      "ppl_predictability": 0.0262
+    },
+    "raw": {
+      "lexical": {
+        "ttr": 0.255967,
+        "entropy_1gram": 11.031284,
+        "kl_div_1gram": 1.153379,
+        "baseline_entropy_1gram": 11.93064,
+        "entropy_rel_change": -0.075382
+      },
+      "semantic": {
+        "avg_pairwise_cosine_dist": 0.96177,
+        "semantic_coverage": 0.617,
+        "baseline_avg_cosine_dist": 0.962185
+      },
+      "ppl": {
+        "mean_ppl_under_g0": 41.0904,
+        "std_ppl_under_g0": 38.2846,
+        "baseline_mean_ppl": 44.4445,
+        "ppl_ratio_vs_baseline": 1.081628,
+        "n_samples": 200
+      }
+    },
+    "elapsed_minutes": 1.3
+  },
+  {
+    "true_synthetic_fraction": 0.5,
+    "true_synthetic_pct": 50,
+    "n_docs": 1000,
+    "composite_index": 0.2445,
+    "component_scores": {
+      "lexical_ttr": 0.3965,
+      "lexical_kl": 0.3332,
+      "ppl_predictability": 0.0822
+    },
+    "raw": {
+      "lexical": {
+        "ttr": 0.212683,
+        "entropy_1gram": 10.651112,
+        "kl_div_1gram": 1.209056,
+        "baseline_entropy_1gram": 11.93064,
+        "entropy_rel_change": -0.107247
+      },
+      "semantic": {
+        "avg_pairwise_cosine_dist": 0.963806,
+        "semantic_coverage": 0.618,
+        "baseline_avg_cosine_dist": 0.962185
+      },
+      "ppl": {
+        "mean_ppl_under_g0": 29.8975,
+        "std_ppl_under_g0": 37.4269,
+        "baseline_mean_ppl": 44.4445,
+        "ppl_ratio_vs_baseline": 1.486562,
+        "n_samples": 200
+      }
+    },
+    "elapsed_minutes": 1.3
+  },
+  {
+    "true_synthetic_fraction": 0.75,
+    "true_synthetic_pct": 75,
+    "n_docs": 1000,
+    "composite_index": 0.4546,
+    "component_scores": {
+      "lexical_ttr": 0.6451,
+      "lexical_kl": 0.6448,
+      "ppl_predictability": 0.2339
+    },
+    "raw": {
+      "lexical": {
+        "ttr": 0.1709,
+        "entropy_1gram": 10.202262,
+        "kl_div_1gram": 1.356679,
+        "baseline_entropy_1gram": 11.93064,
+        "entropy_rel_change": -0.144869
+      },
+      "semantic": {
+        "avg_pairwise_cosine_dist": 0.96495,
+        "semantic_coverage": 0.638,
+        "baseline_avg_cosine_dist": 0.962185
+      },
+      "ppl": {
+        "mean_ppl_under_g0": 17.2053,
+        "std_ppl_under_g0": 25.38,
+        "baseline_mean_ppl": 44.4445,
+        "ppl_ratio_vs_baseline": 2.583189,
+        "n_samples": 200
+      }
+    },
+    "elapsed_minutes": 1.2
+  },
+  {
+    "true_synthetic_fraction": 1.0,
+    "true_synthetic_pct": 100,
+    "n_docs": 1000,
+    "composite_index": 0.9862,
+    "component_scores": {
+      "lexical_ttr": 0.9985,
+      "lexical_kl": 1.0,
+      "ppl_predictability": 0.9716
+    },
+    "raw": {
+      "lexical": {
+        "ttr": 0.111483,
+        "entropy_1gram": 9.586008,
+        "kl_div_1gram": 1.53988,
+        "baseline_entropy_1gram": 11.93064,
+        "entropy_rel_change": -0.196522
+      },
+      "semantic": {
+        "avg_pairwise_cosine_dist": 0.962588,
+        "semantic_coverage": 0.642,
+        "baseline_avg_cosine_dist": 0.962185
+      },
+      "ppl": {
+        "mean_ppl_under_g0": 5.6138,
+        "std_ppl_under_g0": 4.9913,
+        "baseline_mean_ppl": 44.4445,
+        "ppl_ratio_vs_baseline": 7.917053,
+        "n_samples": 200
+      }
+    },
+    "elapsed_minutes": 1.0
+  }
+]

@@ -8,6 +8,9 @@ Datasets:
   2. C4 validation split (web-crawled, contamination unknown)
   3. The Pile Common Crawl subset (contamination unknown)
   4. TinyStories (known synthetic)
+  5. Simple English Wikipedia (known human, plain words)
+  6. Children's books from before 1919 (known human, the counterpart of TinyStories)
+  7. Untouched DistilGPT-2 (known synthetic, before any fine-tuning)
 
 Usage:
     python phase5_index/measure_anchors.py                      # once, before scoring
@@ -20,6 +23,8 @@ import argparse
 import json
 import math
 import pickle
+import random
+import re
 import sys
 import time
 from collections import Counter
@@ -37,16 +42,18 @@ from phase3_measurements.layers.lexical import compute_kl_divergence
 REFERENCE_PACK   = Path("phase1_baseline/reference_pack.pkl")
 HOLDOUT_FILE     = Path("phase5_index/holdout/control.jsonl")
 ANCHORS_FILE     = Path("phase5_index/anchors.json")
+G0_FILE          = Path("phase2_simulation/G0_outputs/synthetic.jsonl")
+G3_FILE          = Path("phase2_simulation/G3_outputs/synthetic.jsonl")
 OUTPUT_DIR       = Path("phase5_index/results")
 
 SEED      = 42
 N_SAMPLES = 1000   # documents per dataset
 PPL_SAMPLES = 200  # PPL subsample
 # TTR falls and KL changes as a sample grows, so every sample is cut to the same token count.
-LEXICAL_TOKENS = 75_000
+LEXICAL_TOKENS = 60_000
 
-SEMANTIC_WEIGHT = 0.300  # a judgement, not a measurement: the signal is weak at this scale
-# Tail mass is excluded: domain mismatch makes it unreliable for real datasets.
+# Two signals are not part of the index. Semantic coverage is reported, but it was 0.63 for
+# human and 0.64 for collapsed text. Tail mass depends on the domain and is not measured here.
 
 
 def read_jsonl(path):
@@ -66,6 +73,26 @@ def load_wikipedia_holdout(n=N_SAMPLES):
     return docs, {
         "dataset_name": "Wikipedia, outside the baseline corpus",
         "ground_truth": "known human, negative control",
+    }
+
+
+def load_simple_wikipedia(n=N_SAMPLES, seed=SEED):
+    """
+    Human text in plain words, prepared like the control. It shows how much of a
+    score comes from simple language and not from a model.
+    """
+    from datasets import load_dataset
+    from phase5_index.holdout import MANIFEST, unseen_documents
+    max_tokens = json.loads(MANIFEST.read_text(encoding="utf-8"))["preprocessing"]["max_doc_tokens"]
+    articles = load_dataset("parquet", split="train", streaming=True,
+                            data_files="hf://datasets/legacy-datasets/wikipedia/data/20220301.simple/*.parquet")
+    docs = [d["text"] for d in unseen_documents(articles.shuffle(seed=seed, buffer_size=10_000), set(), n, max_tokens)]
+    print(f"  Simple English Wikipedia: {len(docs)} docs")
+    return docs, {
+        "dataset_name": "Simple English Wikipedia",
+        "dataset_version": "20220301.simple",
+        "dataset_source_url": "https://huggingface.co/datasets/legacy-datasets/wikipedia",
+        "ground_truth": "known human, plain words",
     }
 
 
@@ -142,11 +169,72 @@ def load_tinystories(n=N_SAMPLES, seed=SEED):
     }
 
 
+# Numbers of Project Gutenberg. PG-19 holds the text of each without the licence pages.
+CHILDRENS_BOOKS = {
+    2591: "Grimms' Fairy Tales", 1597: "Andersen's Fairy Tales", 503: "The Blue Fairy Book",
+    236: "The Jungle Book", 11: "Alice's Adventures in Wonderland", 55: "The Wonderful Wizard of Oz",
+    2781: "Just So Stories", 289: "The Wind in the Willows", 271: "Black Beauty",
+    113: "The Secret Garden", 1874: "The Railway Children", 778: "Five Children and It",
+    146: "A Little Princess",
+}
+FRONT_MATTER = 1_000  # words of titles and contents that are skipped in every book
+PASSAGE_WORDS = 175   # the average length of a TinyStories sample
+
+
+def passages(book):
+    """Passages of equal length. Each one starts with a paragraph."""
+    found, words, read = [], [], 0
+    for paragraph in re.split(r"\n\s*\n", book):
+        read += len(paragraph.split())
+        if read > FRONT_MATTER:
+            words += paragraph.split()
+        if len(words) >= PASSAGE_WORDS:
+            found.append(" ".join(words[:PASSAGE_WORDS]))
+            words = []
+    return found
+
+
+def load_childrens_books(n=N_SAMPLES, seed=SEED):
+    """
+    Children's books written by people: the control for TinyStories, whose
+    vocabulary is small because it is written for children and not only because
+    a model wrote it.
+    """
+    from urllib.request import urlopen
+    print(f"  Loading {len(CHILDRENS_BOOKS)} children's books...")
+    found = []
+    for number in CHILDRENS_BOOKS:
+        with urlopen(f"https://storage.googleapis.com/deepmind-gutenberg/train/{number}.txt") as page:
+            found += passages(page.read().decode("utf-8"))
+    docs = random.Random(seed).sample(found, n)
+    print(f"  Children's books: {len(docs)} of {len(found)} passages")
+    return docs, {
+        "dataset_name": "Children's books from before 1919 (PG-19)",
+        "dataset_source_url": "https://github.com/google-deepmind/pg19",
+        "ground_truth": "known human, written for children",
+        "books": CHILDRENS_BOOKS,
+    }
+
+
+def load_untouched_model(n=N_SAMPLES):
+    """Text of G0, written by phase2_simulation/generate_g0.py."""
+    from phase5_index.measure_anchors import split_generated
+    docs = split_generated(read_jsonl(G0_FILE), n)[0]
+    print(f"  Untouched DistilGPT-2: {len(docs)} docs")
+    return docs, {
+        "dataset_name": "Untouched DistilGPT-2 (G0)",
+        "ground_truth": "100% synthetic, no fine-tuning",
+    }
+
+
 LOADERS = {
     "wikipedia_holdout": load_wikipedia_holdout,
     "c4":                load_c4,
     "pile_cc":           load_pile_cc,
     "tinystories":       load_tinystories,
+    "simple_wikipedia":  load_simple_wikipedia,
+    "childrens_books":   load_childrens_books,
+    "untouched_model":   load_untouched_model,
 }
 
 
@@ -236,25 +324,19 @@ def measure_semantic(docs, pack, encoder):
     }
 
 
-def measure_ppl(docs, pack, device="cpu"):
+def perplexities(texts, device="cpu"):
+    """Perplexity of each text under the untouched model. Texts of one token are left out."""
     import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
-    rng = np.random.default_rng(SEED)
-    samples = [docs[i] for i in sorted(
-        rng.choice(len(docs), size=min(PPL_SAMPLES, len(docs)), replace=False).tolist())]
-
     tok = AutoTokenizer.from_pretrained("distilgpt2")
-    if tok.pad_token is None:
-        tok.pad_token = tok.eos_token
-
     g0 = AutoModelForCausalLM.from_pretrained("distilgpt2").to(device)
     g0.eval()
     for p in g0.parameters(): p.requires_grad = False
 
     ppls = []
     with torch.no_grad():
-        for text in samples:
+        for text in texts:
             enc = tok(text[:1024], return_tensors="pt", truncation=True,
                       max_length=128).to(device)
             if enc.input_ids.size(1) < 2: continue
@@ -266,7 +348,15 @@ def measure_ppl(docs, pack, device="cpu"):
     del g0
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
+    return ppls
 
+
+def chosen_for_ppl(n):
+    """The documents whose perplexity is measured, out of n."""
+    return sorted(np.random.default_rng(SEED).choice(n, size=min(PPL_SAMPLES, n), replace=False).tolist())
+
+
+def summarize_ppl(ppls, pack):
     ppl_baseline = pack.get("ppl_baseline", {}).get("mean_ppl", 44.44)
     mean_ppl = float(np.mean(ppls)) if ppls else float("nan")
     ppl_ratio = ppl_baseline / mean_ppl if mean_ppl > 0 else None
@@ -281,6 +371,10 @@ def measure_ppl(docs, pack, device="cpu"):
     }
 
 
+def measure_ppl(docs, pack, device="cpu"):
+    return summarize_ppl(perplexities([docs[i] for i in chosen_for_ppl(len(docs))], device), pack)
+
+
 # ── Composite index ───────────────────────────────────────────────────────────
 
 def load_anchors():
@@ -290,26 +384,24 @@ def load_anchors():
         return json.load(f)
 
 
-def compute_composite(lex, sem, ppl_result, anchors):
+def compute_composite(lex, ppl_result, anchors):
     """
     Weighted composite contamination index.
 
-    Each signal is placed between its value on G0 text (0, clean generated text) and on
-    G3 text (1, collapsed text). The anchors were measured with the same functions,
-    sample size and units as the datasets. The weights are the G0 against G3 effect sizes.
+    Each signal is placed between its value on human text (0) and on G3 text (1, collapsed
+    text). The anchors were measured with the same functions, sample size and units as the
+    datasets. The weights are the human against G3 effect sizes.
     """
     values = {
         "lexical_ttr": lex["ttr"],
         "lexical_kl": lex["kl_div_1gram"],
         "ppl_predictability": ppl_result["ppl_ratio_vs_baseline"],
     }
-    weights = {**{k: anchors[k]["effect_r"] for k in values}, "semantic_coverage": SEMANTIC_WEIGHT}
+    weights = {k: anchors[k]["effect_r"] for k in values}
     scores = {}
     for signal, value in values.items():
-        g0, g3 = anchors[signal]["g0"], anchors[signal]["g3"]
-        scores[signal] = max(0.0, min(1.0, (value - g0) / (g3 - g0)))
-    # Inverted: high coverage (diverse) gives a low contamination score
-    scores["semantic_coverage"] = max(0.0, min(1.0, 1.0 - sem["semantic_coverage"]))
+        human, g3 = anchors[signal]["human"], anchors[signal]["g3"]
+        scores[signal] = max(0.0, min(1.0, (value - human) / (g3 - human)))
 
     composite = sum(weights[k] * scores[k] for k in scores) / sum(weights.values())
     return round(composite, 4), {k: round(v, 4) for k, v in scores.items()}, weights
@@ -373,7 +465,7 @@ def run(dataset_name: str):
     elapsed = round((time.time() - t0) / 60, 1)
 
     # Composite
-    composite, component_scores, weights = compute_composite(lex, sem, ppl, anchors)
+    composite, component_scores, weights = compute_composite(lex, ppl, anchors)
 
     # Build index entry
     entry = {
@@ -401,8 +493,8 @@ def run(dataset_name: str):
             "Calibrated against DistilGPT-2 (82M) simulations, R=0.5",
             f"Lexical signals use the first {LEXICAL_TOKENS:,} tokens of every sample",
             "Reference encoder: all-MiniLM-L6-v2. Results not comparable across encoder choices",
-            "Tail mass excluded from composite index — domain-dependent signal",
-            "Semantic coverage: unreliable for diverse synthetic datasets (low weight applied)",
+            "Tail mass and semantic coverage are not part of the index",
+            "The anchors are Wikipedia text, so text of another domain or style scores above 0 without any synthetic text",
             "PPL ratio assumes G0=distilgpt2. Different reference models will give different scores",
             f"Sample size: {N_SAMPLES} documents — pilot scale only",
             "'Composite index' is not equivalent to 'fraction of synthetic documents'",
@@ -428,10 +520,10 @@ def run(dataset_name: str):
         bar = "█" * int(score * 20)
         print(f"  {sig:<25} {score:.4f}  (weight={w:.3f})  |{bar:<20}|")
     print()
-    print(f"  Raw values (G0 and G3 are the anchors):")
+    print(f"  Raw values (human text and G3 are the anchors):")
     for name, signal, value in [("TTR", "lexical_ttr", lex["ttr"]), ("KL div", "lexical_kl", lex["kl_div_1gram"]),
                                 ("PPL ratio", "ppl_predictability", ppl["ppl_ratio_vs_baseline"])]:
-        print(f"    {name:<13}{value:.4f}  (G0: {anchors[signal]['g0']:.4f}, G3: {anchors[signal]['g3']:.4f})")
+        print(f"    {name:<13}{value:.4f}  (human: {anchors[signal]['human']:.4f}, G3: {anchors[signal]['g3']:.4f})")
     print(f"    Semantic cov {sem['semantic_coverage']:.4f}")
     print()
     print(f"  Written to: {out_file}")
