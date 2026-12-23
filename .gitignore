@@ -33,6 +33,7 @@ phase3_measurements/results/*.parquet
 phase1_baseline/corpus/documents.jsonl
 phase1_baseline/measurements/semantic_embeddings.npy
 phase1_baseline/measurements/semantic_embeddings_pca.npy
+phase5_index/holdout/*.jsonl
 
 # Exceptions — these small PKL files ARE committed (they're <1MB)
 !phase1_baseline/reference_pack_manifest.json

@@ -12,19 +12,23 @@ python phase4_analysis/early_warning.py \
 
 ## Score a dataset (Phase 5)
 
-Import `phase5_index/rescore_on_kaggle.ipynb` into Kaggle and follow its first cell, or
-run the steps yourself. They need the baseline corpus, the reference pack and the G0 and
-G3 outputs of Phase 2.
+No GPU is needed. Everything that is not in the repository comes from public datasets.
+The times are for 4 CPU cores.
 
 ```bash
-python phase5_index/holdout.py
-python phase5_index/measure_anchors.py
-python create_mixtures.py && python score_mixtures.py
-python phase5_index/run_dataset.py --dataset wikipedia_holdout   # negative control
-python phase5_index/run_dataset.py --dataset tinystories         # known synthetic
-python phase5_index/run_dataset.py --dataset c4
-python phase5_index/run_dataset.py --dataset pile_cc
+python phase1_baseline/corpus/ingest_hf.py --output-dir phase1_baseline/corpus # 3 minutes
+python phase1_baseline/run.py --skip-existing                  # reference pack, 8 minutes
+python phase5_index/holdout.py                                 # Wikipedia articles outside the corpus
+python phase5_index/measure_anchors.py                         # the two ends of the index, 1 minute
+python create_mixtures.py && python score_mixtures.py          # 6 minutes
+python phase5_index/run_dataset.py --dataset wikipedia_holdout # negative control, 1 minute
+python phase5_index/detection_limit.py                         # 8 minutes
 ```
+
+The other datasets are `simple_wikipedia`, `childrens_books`, `tinystories`, `c4`,
+`pile_cc` and `untouched_model`. The text of the untouched model is in the repository.
+`python phase2_simulation/generate_g0.py` writes it again, and `--check` compares it with
+the statistics saved for the original.
 
 ## Reproduce R=0.5 vs R=0.25 comparison
 
@@ -54,5 +58,6 @@ SHA-256: d7e2d6c611aa7b9a47f628a328c0729488229515470bf209aec31404fe4905f1
 Contains: PCA transform (20 components), KDE bandwidth, tail threshold (7.4914,
 frozen), baseline embeddings, encoder ID, corpus statistics.
 
-Verified idempotent: `python phase1_baseline/run.py --seed 42` produces identical
-SHA-256 on two consecutive runs.
+The pack stores the time it was built, so its hash is different after every build. A
+rebuild on Linux in December 2026 gave the same corpus hash, the same explained variance
+(0.343552) and dimensionality (211), and a tail threshold of 7.49143.

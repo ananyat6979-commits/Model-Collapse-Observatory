@@ -34,15 +34,13 @@ for interpreting scores.
   "component_scores": {
     "lexical_ttr": "float- 0-1, normalized TTR contamination signal",
     "lexical_kl": "float- 0-1, normalized KL divergence signal",
-    "ppl_predictability": "float- 0-1, normalized PPL ratio signal",
-    "semantic_coverage": "float- 0-1, inverted coverage signal"
+    "ppl_predictability": "float- 0-1, normalized PPL ratio signal"
   },
 
   "signal_weights_used": {
     "lexical_ttr": "float- effect_r of the anchors",
     "lexical_kl": "float- effect_r of the anchors",
-    "ppl_predictability": "float- effect_r of the anchors",
-    "semantic_coverage": 0.300
+    "ppl_predictability": "float- effect_r of the anchors"
   },
 
   "calibration_anchors": "object- contents of phase5_index/anchors.json",
@@ -58,14 +56,14 @@ for interpreting scores.
 
 The composite index is a **normalized signal strength**, not a calibrated probability.
 
-A value of 0.0 means the dataset is at least as diverse as clean DistilGPT-2 output
-(k=0) on every signal.
+A value of 0.0 means that on every signal the sample is at least as far from collapse
+as Wikipedia articles that the framework has never seen.
 
 A value of 1.0 means the dataset's statistical properties match the most collapsed
 generation (k=3, R=0.5, DistilGPT-2) from the Phase 3 simulation.
 
 **It does NOT mean X% of the documents are synthetic.** It means the distribution of
-the sampled documents has shifted X fraction of the way from "clean generated" to
+the sampled documents has shifted X fraction of the way from human Wikipedia text to
 "fully collapsed." A dataset with many short, simple documents may score high
 without containing any AI-generated content. A dataset with carefully curated
 synthetic content that mimics human writing may score low.
@@ -76,13 +74,20 @@ The composite index is an **anomaly detector**, not a classifier.
 
 ## Calibration Anchors
 
-`phase5_index/measure_anchors.py` measures G0 and G3 outputs and writes
-`phase5_index/anchors.json`. It uses the same functions, the same 1,000 documents and
-75,000 lexical tokens, and the same units as the scoring of a dataset.
+`phase5_index/measure_anchors.py` measures 1,000 unseen Wikipedia articles and 1,000 G3
+texts and writes `phase5_index/anchors.json`. It uses the same functions, the same 60,000
+lexical tokens, and the same units as the scoring of a dataset.
 
-**Signal weights** are the per-document effect sizes (effect_r, G0 against G3) in that
-file, except semantic_coverage, whose weight of 0.300 is a judgement.
-- tail mass: **excluded**, domain-dependent, not portable across domains
+**Signal weights** are the per-document effect sizes (effect_r, human against G3) in that
+file.
+
+Two measurements are **excluded** from the index:
+- semantic coverage: 0.63 for human and 0.64 for collapsed text, so it adds a constant
+- tail mass: domain-dependent, not portable across domains
+
+Until December 2026 the zero was the text of the untouched model. EXP-008 in the
+[experiment log](../references/experiment_log.md) shows why that hid the first half of
+the scale.
 
 ---
 
@@ -163,13 +168,30 @@ requires care:
 
 ---
 
-## Comparison Table (as of Phase 5 pilot)
+## Comparison Table (December 2026)
 
-The pilot scores are [withdrawn](withdrawn/README.md). New ones come from
-`phase5_index/rescore_on_kaggle.ipynb`.
+1,000 documents each. The three signals are between 0 (human Wikipedia text) and 1 (G3).
 
-A score near 0 does NOT confirm that a dataset is human. It means the dataset is at
-least as diverse as G0 output.
+| Text | Written by | Distinct words | Divergence | Predictability | Index |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Wikipedia, unseen articles | people | 0.04 | 0.02 | 0.00 | 0.02 |
+| The Pile, Common Crawl part | unknown | 0.06 | 1.00 | 0.00 | 0.13 |
+| C4, web pages | unknown | 0.12 | 1.00 | 0.00 | 0.16 |
+| Simple English Wikipedia | people | 0.15 | 0.99 | 0.03 | 0.18 |
+| Untouched DistilGPT-2 | model | 0.50 | 0.38 | 0.09 | 0.30 |
+| Children's books from before 1919 | people | 0.57 | 1.00 | 0.00 | 0.35 |
+| TinyStories | GPT-3.5 and GPT-4 | 1.00 | 1.00 | 0.19 | 0.63 |
+
+The full entries are in [`results`](results). The pilot scores are
+[withdrawn](withdrawn/README.md).
+
+Divergence is close to 1 for every text that is not from Wikipedia, whoever wrote it.
+Children's books by people score higher than the output of the untouched model. Across
+domains the index therefore shows how plain a text is and how far it is from Wikipedia.
+It does not show who wrote it.
+
+A score near 0 does NOT confirm that a dataset is human. It means the sample looks like
+Wikipedia on these three signals.
 
 ---
 

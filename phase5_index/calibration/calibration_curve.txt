@@ -1,0 +1,8 @@
+True Synthetic %  |  Composite Index
+    0%  |  0.0059
+   25%  |  0.0946
+   50%  |  0.2445
+   75%  |  0.4546
+  100%  |  0.9862
+
+Spearman rho=1.0000  exact p=0.0167

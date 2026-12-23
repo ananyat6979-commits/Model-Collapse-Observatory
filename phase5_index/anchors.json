@@ -1,0 +1,17 @@
+{
+  "lexical_ttr": {
+    "human": 0.279333,
+    "g3": 0.111233,
+    "effect_r": 0.803
+  },
+  "lexical_kl": {
+    "human": 1.051192,
+    "g3": 1.524958,
+    "effect_r": 0.187
+  },
+  "ppl_predictability": {
+    "human": 0.891869,
+    "g3": 8.122297,
+    "effect_r": 0.854
+  }
+}

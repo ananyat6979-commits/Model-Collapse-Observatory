@@ -62,7 +62,7 @@ def main():
         sys.exit(1)
 
     print("Loading G3 synthetic outputs...")
-    _, synth_docs = split_generated(load_jsonl(G3_OUT), N_TOTAL)
+    _, synth_docs, _ = split_generated(load_jsonl(G3_OUT), N_TOTAL)
     print(f"  {len(synth_docs)} synthetic documents (G3, R=0.5, DistilGPT-2)")
 
     assert len(holdout)  >= N_TOTAL, f"Need {N_TOTAL} holdout docs, have {len(holdout)}"
